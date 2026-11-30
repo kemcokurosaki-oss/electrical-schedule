@@ -2,7 +2,7 @@
 // 項目ごとの「今の状況」を1行ずつ管理する（sheet.js の詳細表示から使う）
 //   確認事項 … denki_item_checks（ステップは kind='step'、自由に足した行は kind='free'）
 //               ステップの行は、何か入れるまで DB に無い（無いときの済/未は、状態が完了かどうかで決まる）
-//   決定事項 … denki_item_decisions（日付付きで1件ずつ）
+//   決定事項 … denki_item_decisions（項目ごとに1行の自由に書く欄。decided_on は最後に書き直した日）
 //   担当者   … profiles・notification_recipients・members をメールでまとめた一覧（承認フローと同じ表）
 let itemChecks = {};     // noteKey → 行の配列（作った順）
 let itemDecisions = {};  // noteKey → 行の配列
@@ -74,6 +74,7 @@ function checkRows(pn, machine, no) {
   return [...steps, ...free];
 }
 function decisionsOf(pn, machine, no) { return itemDecisions[noteKey(pn, machine, no)] || []; }
+function decisionText(pn, machine, no) { return decisionsOf(pn, machine, no).map(r => r.body).join('\n\n'); }
 function checkCountText(rows) {
   if (!rows.length) return '';
   const n = rows.filter(r => r.done).length;
@@ -89,9 +90,7 @@ function checkDue(r) {
 function checksSnap(pn, machine, no) {
   return checkRows(pn, machine, no).map(r => ({ k: r.kind === 'step' && !r.orphan ? 's:' + r.label : r.id, l: r.label, d: !!r.done, w: r.assignee_name || '', due: r.due_date || '' }));
 }
-function decisionsSnap(pn, machine, no) {
-  return decisionsOf(pn, machine, no).map(r => ({ k: r.id, date: r.decided_on, body: r.body }));
-}
+function decisionsSnap(pn, machine, no) { return decisionText(pn, machine, no); }
 
 // ─── 保存 ─────────────────────────────────────────────
 // 行ごとに書く。ほかの人が先に変えていたら conflict にする（sheet.js の runSave が読み直す）
@@ -149,22 +148,27 @@ function removeCheck(row) {
     dropCache(itemChecks, noteKey(pn, machine, no), row.id);
   }));
 }
-function saveDecision(row, patch) {
+// 決定事項の欄を保存する（項目ごとに1行。空にしたら消す。同時に作られて2行あれば1行にまとめる）
+function saveDecisionFrom(ta) {
+  if (!canEdit || !sheetSel || ta.dataset.note !== noteKey(sheetSel.pn, sheetSel.machine, sheetSel.no)) return Promise.resolve();
+  const body = ta.value.replace(/\s+$/, '');
+  if (body === decisionText(sheetSel.pn, sheetSel.machine, sheetSel.no)) return Promise.resolve();
   return trackSave(runSave(async (pn, machine, no) => {
-    const saved = await writeRow('denki_item_decisions', row, { project_number: pn, machine, process_no: no }, patch);
-    putCache(itemDecisions, noteKey(pn, machine, no), saved, sortDecisions);
-  }));
-}
-function removeDecision(row) {
-  return trackSave(runSave(async (pn, machine, no) => {
-    await deleteRow('denki_item_decisions', row);
-    dropCache(itemDecisions, noteKey(pn, machine, no), row.id);
+    const nk = noteKey(pn, machine, no);
+    const [first, ...rest] = decisionsOf(pn, machine, no);
+    for (const r of rest) { await deleteRow('denki_item_decisions', r); dropCache(itemDecisions, nk, r.id); }
+    if (!body) {
+      if (first) { await deleteRow('denki_item_decisions', first); dropCache(itemDecisions, nk, first.id); }
+      return;
+    }
+    const saved = await writeRow('denki_item_decisions', first || { id: null }, { project_number: pn, machine, process_no: no },
+      { decided_on: todayStr(), body });
+    putCache(itemDecisions, nk, saved, sortDecisions);
   }));
 }
 
 // ─── 詳細表示の部品 ───────────────────────────────────
 let addingCheck = false;     // 「＋確認事項を追加」の入力欄を出しているか
-let addingDecision = false;  // 「＋追加」（決定事項）の入力欄を出しているか
 
 function personSelect(row, ro) {
   const s = el('select', 'ck-who');
@@ -218,39 +222,37 @@ function renderChecks(parent, pn, machine, no, ro) {
   const next = rows.findIndex(r => !r.done);
   const list = el('div', 'ck-list');
   rows.forEach((r, i) => {
+    // 1行に ✓・名前・担当者・期限・× を並べる（期限が近い・過ぎたら期限の欄に色）
     const it = el('div', 'ck-row' + (r.done ? ' on' : '') + (i === next ? ' next' : ''));
-    const top = el('div', 'ck-top');
     const cb = el('button', 'dt-check ck-box');
     cb.type = 'button'; cb.disabled = ro; cb.textContent = r.done ? '✓' : '';
     cb.title = r.done ? '未に戻す' : '済にする';
     cb.addEventListener('click', () => saveCheck(r, { done: !r.done }));
-    top.appendChild(cb);
-    if (r.kind === 'step' && !r.orphan) {
-      top.appendChild(el('span', 'ck-label', r.label));
+    it.appendChild(cb);
+    const free = !(r.kind === 'step' && !r.orphan);
+    if (!free) {
+      it.appendChild(el('span', 'ck-label', r.label));
     } else {
       const li = el('input', 'ck-label-input');
       li.type = 'text'; li.value = r.label; li.defaultValue = r.label; li.readOnly = ro;
-      li.title = '確認事項（押すと名前を直せます）';
+      li.title = r.label + (ro ? '' : '（押すと名前を直せます）');
       if (!ro) commitOnce(li, v => { if (v && v !== r.label) saveCheck(r, { label: v }); else li.value = r.label; });
-      top.appendChild(li);
-      if (!ro) {
-        const x = el('button', 'ck-del', '×');
-        x.type = 'button'; x.title = 'この確認事項を消す';
-        x.addEventListener('click', () => { if (confirm(`「${r.label}」を消しますか？`)) removeCheck(r); });
-        top.appendChild(x);
-      }
+      it.appendChild(li);
     }
-    it.appendChild(top);
-
-    const sub = el('div', 'ck-sub');
-    sub.appendChild(personSelect(r, ro));
-    sub.appendChild(dateInput('ck-due', r.due_date, ro, v => saveCheck(r, { due_date: v })));
+    it.appendChild(personSelect(r, ro));
     const due = checkDue(r);
+    const dd = dateInput('ck-due' + (due ? ' ' + due : ''), r.due_date, ro, v => saveCheck(r, { due_date: v }));
     if (due) {
       const n = daysFromToday(r.due_date);
-      sub.appendChild(el('span', 'dt-due ' + due, due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`));
+      dd.title = due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`;
     }
-    it.appendChild(sub);
+    it.appendChild(dd);
+    if (free && !ro) {
+      const x = el('button', 'ck-del', '×');
+      x.type = 'button'; x.title = 'この確認事項を消す';
+      x.addEventListener('click', () => { if (confirm(`「${r.label}」を消しますか？`)) removeCheck(r); });
+      it.appendChild(x);
+    } else it.appendChild(el('span', 'ck-del-space'));
     list.appendChild(it);
   });
 
@@ -273,65 +275,15 @@ function renderChecks(parent, pn, machine, no, ro) {
 }
 
 function renderDecisions(parent, pn, machine, no, ro) {
-  const box = el('div', 'dc-box');
-  const head = el('div', 'dc-head');
-  head.appendChild(el('span', 'dt-label', '決定事項'));
-  if (!ro && !addingDecision) {
-    const add = el('button', 'ck-add dc-addbtn', '＋ 追加');
-    add.type = 'button';
-    add.addEventListener('click', () => { addingDecision = true; renderDetail(); });
-    head.appendChild(add);
-  }
-  box.appendChild(head);
-
-  const rows = decisionsOf(pn, machine, no);
-  rows.forEach(r => {
-    const it = el('div', 'dc-row');
-    const top = el('div', 'dc-top');
-    top.appendChild(dateInput('dc-date', r.decided_on, ro, v => { if (v) saveDecision(r, { decided_on: v }); else renderDetail(); }));
-    if (!ro) {
-      const x = el('button', 'ck-del', '×');
-      x.type = 'button'; x.title = 'この決定事項を消す';
-      x.addEventListener('click', () => { if (confirm('この決定事項を消しますか？')) removeDecision(r); });
-      top.appendChild(x);
-    }
-    it.appendChild(top);
-    const ta = el('textarea', 'dc-body');
-    ta.value = r.body; ta.defaultValue = r.body; ta.readOnly = ro; ta.rows = 2;
-    if (!ro) ta.addEventListener('blur', () => {
-      const v = ta.value.replace(/\s+$/, '');
-      if (!v) { ta.value = r.body; alert('決定事項を消すときは × を押してください。'); return; }
-      if (v !== r.body) saveDecision(r, { body: v });
-    });
-    it.appendChild(ta);
-    box.appendChild(it);
-  });
-
-  if (!ro && addingDecision) {
-    const it = el('div', 'dc-row dc-new');
-    const today = meetingActive() ? meetingToday.meeting_date : todayStr();
-    const top = el('div', 'dc-top');
-    const di = dateInput('dc-date', today, false, () => {});
-    top.appendChild(di);
-    it.appendChild(top);
-    const ta = el('textarea', 'dc-body');
-    ta.rows = 2; ta.placeholder = '決まったこと（例：盤の扉は両開きで決定）';
-    // 日付と本文の間を行き来している間は閉じない（どちらからも外れたら確定）
-    let finished = false;
-    const finish = () => setTimeout(() => {
-      if (finished || it.contains(document.activeElement)) return;
-      finished = true;
-      const v = ta.value.replace(/\s+$/, '');
-      addingDecision = false;
-      if (v) saveDecision({ id: null }, { decided_on: di.value || today, body: v }); else renderDetail();
-    }, 0);
-    ta.addEventListener('blur', finish);
-    di.addEventListener('blur', finish);
-    it.appendChild(ta);
-    box.appendChild(it);
-    setTimeout(() => ta.focus(), 0);
-  }
-  if (!rows.length && (ro || !addingDecision)) box.appendChild(el('span', 'dt-muted', 'まだありません'));
+  const box = el('div', 'dt-memo dc-box');
+  box.appendChild(el('span', 'dt-label', '決定事項'));
+  const ta = el('textarea', 'dt-memo-input dc-input');
+  ta.value = decisionText(pn, machine, no);
+  ta.readOnly = ro;
+  ta.dataset.note = noteKey(pn, machine, no);
+  ta.placeholder = '決まったこと（例：11/28 盤の扉は両開きで決定）';
+  ta.addEventListener('blur', () => saveDecisionFrom(ta));
+  box.appendChild(ta);
   parent.appendChild(box);
 }
 
@@ -362,24 +314,13 @@ function diffChecks(base, cur) {
   if (!other && flips.length > 1 && (cur || []).every(x => x.d)) return ['すべて済'];
   return out;
 }
-function diffDecisions(base, cur) {
-  const b = new Map((base || []).map(x => [x.k, x])), c = new Map((cur || []).map(x => [x.k, x]));
-  const out = [];
-  (cur || []).forEach(x => {
-    const o = b.get(x.k);
-    if (!o) out.push(`${md(x.date)} ${x.body}`);
-    else if (o.body !== x.body || o.date !== x.date) out.push(`（修正）${md(x.date)} ${x.body}`);
-  });
-  (base || []).forEach(x => { if (!c.has(x.k)) out.push(`（削除）${md(x.date)} ${x.body}`); });
-  return out;
-}
 // 1件の記録（denki_history の行）を、見出しと内容の組に直す
 function histLines(r) {
   const lines = [];
   (r.changed || []).forEach(f => {
     const b = (r.base || {})[f], c = (r.cur || {})[f];
     if (f === 'checks') diffChecks(b, c).forEach(v => lines.push({ k: '確認事項', v }));
-    else if (f === 'decide') diffDecisions(b, c).forEach(v => lines.push({ k: '決定事項', v }));
+    else if (f === 'decide') lines.push({ k: '決定事項', v: (Array.isArray(c) ? c.map(x => x.body).join('\n') : c) || '（なし）' });
     else if (f === 'memo') lines.push({ k: r.process_no ? '申し送り・その他' : 'メモ', v: c || '（なし）' });
     else lines.push({ k: SNAP_LABELS[f] || f, v: `${histValue(f, b)} → ${histValue(f, c)}` });
   });

@@ -228,7 +228,7 @@ async function selectCell(pn, machine, no) {
   await flushDetailMemo();
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) { sheetSel = null; renderSheet(); return; }
   sheetSel = { pn, machine, no };
-  addingCheck = false; addingDecision = false;
+  addingCheck = false;
   detailHist = { key: noteKey(pn, machine, no), rows: null };
   renderSheet();
   refreshItem(pn, machine, no).then(() => { if (sheetSel && noteKey(sheetSel.pn, sheetSel.machine, sheetSel.no) === noteKey(pn, machine, no)) renderSheet(); });
