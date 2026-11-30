@@ -233,11 +233,20 @@ function renderChecks(parent, pn, machine, no, ro) {
     if (!free) {
       it.appendChild(el('span', 'ck-label', r.label));
     } else {
+      // 名前の欄と × を同じ枠に入れ、担当者・期限を右端にそろえる
+      const cell = el('div', 'ck-labelcell');
       const li = el('input', 'ck-label-input');
       li.type = 'text'; li.value = r.label; li.defaultValue = r.label; li.readOnly = ro;
       li.title = r.label + (ro ? '' : '（押すと名前を直せます）');
       if (!ro) commitOnce(li, v => { if (v && v !== r.label) saveCheck(r, { label: v }); else li.value = r.label; });
-      it.appendChild(li);
+      cell.appendChild(li);
+      if (!ro) {
+        const x = el('button', 'ck-del', '×');
+        x.type = 'button'; x.title = 'この確認事項を消す';
+        x.addEventListener('click', () => { if (confirm(`「${r.label}」を消しますか？`)) removeCheck(r); });
+        cell.appendChild(x);
+      }
+      it.appendChild(cell);
     }
     it.appendChild(personSelect(r, ro));
     const due = checkDue(r);
@@ -247,12 +256,6 @@ function renderChecks(parent, pn, machine, no, ro) {
       dd.title = due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`;
     }
     it.appendChild(dd);
-    if (free && !ro) {
-      const x = el('button', 'ck-del', '×');
-      x.type = 'button'; x.title = 'この確認事項を消す';
-      x.addEventListener('click', () => { if (confirm(`「${r.label}」を消しますか？`)) removeCheck(r); });
-      it.appendChild(x);
-    } else it.appendChild(el('span', 'ck-del-space'));
     list.appendChild(it);
   });
 

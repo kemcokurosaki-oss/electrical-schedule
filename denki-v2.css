@@ -194,7 +194,7 @@ body.v2 #view-sheet { padding: 12px 16px 12px; gap: 12px; box-sizing: border-box
 /* 今の状況：確認事項（checks.js） */
 .ck-list { display: flex; flex-direction: column; border: 1px solid #c9ced4; border-radius: 7px; overflow: hidden; }
 /* ✓・名前・担当者・期限・× を1行に（列をそろえる） */
-.ck-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 116px 136px 24px; align-items: center; gap: 8px; min-height: 44px; padding: 5px 8px 5px 12px;
+.ck-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 116px 136px; align-items: center; gap: 8px; min-height: 44px; padding: 5px 8px 5px 12px;
   border-top: 1px solid #e3e6ea; background: #fff; box-sizing: border-box; }
 .ck-row:first-child { border-top: none; }
 .ck-row.next { background: #f5f7fa; }
@@ -203,12 +203,12 @@ body.v2 #view-sheet { padding: 12px 16px 12px; gap: 12px; box-sizing: border-box
 .ck-box { padding: 0; cursor: pointer; font-family: inherit; }
 .ck-row.on .ck-box { background: #4a5a72; border-color: #4a5a72; }
 .ck-label { min-width: 0; font-size: 15px; font-weight: 500; color: #2a2f35; line-height: 1.35; overflow-wrap: anywhere; }
-.ck-label-input { width: 100%; min-width: 0; height: 30px; padding: 0 6px; margin-left: -6px; font-size: 15px; font-weight: 500; font-family: inherit; color: #2a2f35;
+.ck-label-input { flex: 1; min-width: 0; height: 30px; padding: 0 6px; margin-left: -6px; font-size: 15px; font-weight: 500; font-family: inherit; color: #2a2f35;
   border: 1px solid transparent; border-radius: 5px; background: transparent; box-sizing: border-box; }
 .ck-label-input:hover:not([readonly]) { border-color: #d5d9de; }
 .ck-label-input:focus { outline: none; border-color: #2a2f35; background: #fff; }
-.ck-del-space { width: 24px; }
-.ck-del { width: 24px; height: 26px; padding: 0; border: none; border-radius: 5px; background: none; color: #8a929b; font-size: 17px; line-height: 1; cursor: pointer; }
+.ck-labelcell { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ck-del { flex-shrink: 0; width: 24px; height: 26px; padding: 0; border: none; border-radius: 5px; background: none; color: #8a929b; font-size: 17px; line-height: 1; cursor: pointer; }
 .ck-del:hover { background: #f5d5d3; color: #962d2a; }
 .ck-who, .ck-due { width: 100%; height: 32px; padding: 0 6px; font-size: 14px; font-family: inherit; color: #2a2f35; border: 1px solid #c9ced4; border-radius: 6px; background: #fff; box-sizing: border-box; cursor: pointer; }
 .ck-due.soon { background: #f8e6bb; border-color: #e0c27a; color: #6e4c00; font-weight: 700; }
