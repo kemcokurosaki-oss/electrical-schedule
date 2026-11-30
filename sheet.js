@@ -1,12 +1,12 @@
 // ─── 進捗確認表（v2） ─────────────────────────────────────
 // 1台の機械を1行、項目（config.js の PROCESSES）を横に並べる。マスを押すと右に詳細表示。
 //   予定日・状態 … denki_process_status（予定日は start_date・end_date に同じ日付）
-//   対応中・期限・ステップ … denki_item_info
-//   自由メモ … denki_item_memos（項目 0 は機械ごとの「その他のメモ」）
+//   確認事項（ステップ・追加の確認事項）・決定事項 … checks.js（denki_item_checks・denki_item_decisions）
+//   申し送り・その他 … denki_item_memos（項目 0 は機械ごとの「その他のメモ」）
+//   ※ denki_item_info（以前の対応中・期限・ステップのチェック）はもう使わない（表とデータは残している）
 //   全体の決定事項 … denki_item_memos の 工番「全体」・機械 ''・項目 0（工番によらないこと）
 //   会議中に変えたところは denki_history に自動で記録し、議事録になる（minutes.js）
 let itemMemos = {};   // noteKey → { body, updated_at }
-let itemInfo = {};    // noteKey → { ball, due_date, steps, updated_at }
 let stepDefs = {};    // 項目番号 → ステップ名の配列
 let sheetPn = null;   // 表示する工番（null はすべて）
 let sheetSel = null;  // 選んでいるマス { pn, machine, no }
@@ -25,10 +25,10 @@ const SHEET_GROUPS = [
 const PROC_SHORT = { 1: '既設図面', 2: 'リスト', 3: '部品表\nM・C', 4: '部品表\nM・S・I', 5: 'エア回路', 6: '油圧回路', 7: '運転方案',
   8: '先行手配', 9: '機器リスト', 10: 'リスト確認', 11: '操作盤\n外形図', 12: '操作盤\n外形図確認', 13: '電気図面', 14: '部品手配', 15: '確認用図',
   16: '確認用確認', 17: '最終図面', 18: '部品入荷', 19: '艤装開始', 20: '盤組開始', 21: '盤立上げ', 22: '試運転' };
-const BALL_ROWS = [['M', 'E', 'S', 'A'], ['資材', '客先', '代理店']];
 const ST_CLASS = { '作業中': 'wip', '確認依頼中': 'wait', '手配中': 'order', '完了': 'done', '対象外': 'na', '未': 'yet' };
-const SNAP_FIELDS = ['st', 'sched', 'step', 'ball', 'due', 'memo'];
-const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', memo: '自由メモ' };
+const SNAP_FIELDS = ['st', 'sched', 'checks', 'decide', 'memo'];
+// step・ball・due は以前の記録を表示するためだけに残す
+const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', checks: '確認事項', decide: '決定事項', memo: '申し送り・その他' };
 const TRUCK_SVG = '<svg class="v2-truck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5h11v9h-11z M13.5 9.5h4l3 3v3h-7z"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>';
 
 function noteKey(pn, machine, no) { return `${pn}|${machine || ''}|${no || 0}`; }
@@ -47,7 +47,6 @@ function isMissingDate(rec) { return rec.status !== '対象外' && !dateOf(rec);
 function md(d) { if (!d) return ''; const x = parseLocalDate(d); return `${x.getMonth() + 1}/${x.getDate()}`; }
 function ymd(d) { if (!d) return ''; const x = parseLocalDate(d); return `${x.getFullYear()}/${x.getMonth() + 1}/${x.getDate()}`; }
 function memoOf(pn, machine, no) { return (itemMemos[noteKey(pn, machine, no)] || {}).body || ''; }
-function infoOf(pn, machine, no) { return itemInfo[noteKey(pn, machine, no)] || {}; }
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -79,24 +78,17 @@ function groupIsOpen(g, cols) {
   return !cols.every(c => { for (let no = g.from; no <= g.to; no++) { const s = recOf(c.project_number, c.machine, no).status; if (s !== '完了' && s !== '対象外') return false; } return true; });
 }
 
-// ステップのチェック（保存が無ければ、状態が完了なら全部チェック済みとして見せる）
-function stepChecks(pn, machine, no) {
-  const defs = stepDefs[no] || [];
-  const saved = infoOf(pn, machine, no).steps;
-  const done = recOf(pn, machine, no).status === '完了';
-  return defs.map((_, i) => Array.isArray(saved) && saved[i] !== undefined ? !!saved[i] : done);
-}
-function stepText(pn, machine, no) {
-  const defs = stepDefs[no] || [];
-  if (!defs.length) return '';
-  const n = stepChecks(pn, machine, no).filter(Boolean).length;
-  return n === defs.length ? 'すべて完了' : `${n} / ${defs.length}`;
-}
 // 議事録用に、項目の今の内容をまとめる
 function snapOf(pn, machine, no) {
-  const r = no ? recOf(pn, machine, no) : {}, inf = infoOf(pn, machine, no);
-  return { st: r.status || '', sched: dateOf(r), step: no ? stepText(pn, machine, no) : '', ball: inf.ball || '', due: inf.due_date || '', memo: memoOf(pn, machine, no) };
+  const r = no ? recOf(pn, machine, no) : {};
+  return { st: r.status || '', sched: dateOf(r), checks: no ? checksSnap(pn, machine, no) : [], decide: no ? decisionsSnap(pn, machine, no) : [], memo: memoOf(pn, machine, no) };
 }
+function snapEq(a, b) {
+  const n = v => (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) ? '' : JSON.stringify(v);
+  return n(a) === n(b);
+}
+// メモの点：申し送り・その他か決定事項があるとき
+function hasNote(pn, machine, no) { return !!memoOf(pn, machine, no) || decisionsOf(pn, machine, no).length > 0; }
 
 // ─── 表 ─────────────────────────────────────────────
 function renderSheet() {
@@ -222,7 +214,7 @@ function sheetCell(col, no) {
   const c = el('button', `v2-cell c-${cls}${due ? ' due-' + due : ''}${miss ? ' missing' : ''}`);
   c.type = 'button';
   c.textContent = st === '対象外' ? '' : miss ? '日付なし' : md(dateOf(rec));
-  if (memoOf(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
+  if (hasNote(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) c.classList.add('sel');
   c.title = `${no} ${procName(no)}\n${st || '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
   c.addEventListener('click', () => selectCell(pn, machine, no));
@@ -236,6 +228,7 @@ async function selectCell(pn, machine, no) {
   await flushDetailMemo();
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) { sheetSel = null; renderSheet(); return; }
   sheetSel = { pn, machine, no };
+  addingCheck = false; addingDecision = false;
   detailHist = { key: noteKey(pn, machine, no), rows: null };
   renderSheet();
   refreshItem(pn, machine, no).then(() => { if (sheetSel && noteKey(sheetSel.pn, sheetSel.machine, sheetSel.no) === noteKey(pn, machine, no)) renderSheet(); });
@@ -256,23 +249,23 @@ async function loadDetailHistory(pn, machine, no) {
 // 選んだ項目だけ DB から読み直す（ほかの人の変更を見る・上書きを防ぐ）
 async function refreshItem(pn, machine, no) {
   const m = q => q.eq('project_number', pn).eq('machine', machine).eq('process_no', no).maybeSingle();
-  const [s, i, me] = await Promise.all([
+  const [s, me] = await Promise.all([
     no ? m(sb.from('denki_process_status').select('status, start_date, end_date, updated_at')) : Promise.resolve({ data: null }),
-    m(sb.from('denki_item_info').select('ball, due_date, steps, updated_at')),
     m(sb.from('denki_item_memos').select('body, updated_at')),
+    no ? refreshChecks(pn, machine, no) : null,
   ]);
   const key = noteKey(pn, machine, no);
   if (no) { if (s.data) statusMap[`${pn}__${machine}__${no}`] = s.data; else delete statusMap[`${pn}__${machine}__${no}`]; }
-  if (i.data) itemInfo[key] = i.data; else delete itemInfo[key];
   if (me.data) itemMemos[key] = me.data; else delete itemMemos[key];
 }
 
 function renderDetail(force) {
   const box = document.getElementById('sheet-detail');
   if (!sheetSel) { box.hidden = true; box.innerHTML = ''; return; }
-  // メモを入力中は描き直さない（入力が消えないように）
-  if (!force && box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
-  if (force && box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') { renderHistoryOnly(); return; }
+  // 文字を入力中は描き直さない（入力が消えないように）
+  const ae = document.activeElement;
+  const typing = box.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ae.type === 'text'));
+  if (typing) { if (force) renderHistoryOnly(); return; }
   box.hidden = false;
   box.innerHTML = '';
   const { pn, machine, no } = sheetSel;
@@ -346,59 +339,25 @@ function renderDetail(force) {
     sec2.appendChild(grid);
   }
 
-  // 今の状況
+  // 今の状況（確認事項を1行ずつ。行ごとに担当者と期限）
   const now = el('div', 'dt-now');
   const nh = el('div', 'dt-nowhead');
   nh.appendChild(el('b', '', no ? '今の状況' : pn === GLOBAL_PN ? '全体の決定事項（すべての工番に関わること）' : 'その他のメモ（項目以外のこと）'));
-  if (no && stepDefs[no]) nh.appendChild(el('span', 'dt-steptext', stepText(pn, machine, no) === 'すべて完了' ? '✓ すべて完了' : stepText(pn, machine, no)));
+  if (no && checksReady) nh.appendChild(el('span', 'dt-steptext', checkCountText(checkRows(pn, machine, no))));
   now.appendChild(nh);
 
-  if (no && stepDefs[no]) {
-    const checks = stepChecks(pn, machine, no);
-    const list = el('div', 'dt-steps');
-    const next = checks.indexOf(false);
-    stepDefs[no].forEach((label, i) => {
-      const b = el('button', 'dt-step' + (checks[i] ? ' on' : '') + (i === next ? ' next' : ''));
-      b.type = 'button'; b.disabled = ro;
-      b.innerHTML = `<span class="dt-check">${checks[i] ? '✓' : ''}</span><span></span>`;
-      b.lastChild.textContent = label;
-      b.addEventListener('click', () => { const c = [...checks]; c[i] = !c[i]; saveInfo({ steps: c }); });
-      list.appendChild(b);
-    });
-    now.appendChild(list);
-  }
-
   if (no) {
-    const inf = infoOf(pn, machine, no);
-    const br = el('div', 'dt-ballrow');
-    br.appendChild(el('span', 'dt-label', '対応中'));
-    const rows = el('div', 'dt-balls');
-    BALL_ROWS.forEach(r => {
-      const line = el('div', 'dt-ballline');
-      r.forEach(v => {
-        const b = el('button', 'dt-ball' + (inf.ball === v ? ' on' : ''), v);
-        b.type = 'button'; b.disabled = ro;
-        b.addEventListener('click', () => saveInfo({ ball: inf.ball === v ? null : v }));
-        line.appendChild(b);
-      });
-      rows.appendChild(line);
-    });
-    br.appendChild(rows);
-    now.appendChild(br);
-
-    const dr = el('div', 'dt-ballrow');
-    dr.appendChild(el('span', 'dt-label', '期限'));
-    const dd = el('input', 'dt-date');
-    dd.type = 'date'; dd.value = inf.due_date || ''; dd.disabled = ro;
-    dd.addEventListener('click', () => { try { dd.showPicker(); } catch (_) { /* 対応していないブラウザ */ } });
-    dd.addEventListener('change', () => saveInfo({ due_date: dd.value || null }));
-    dr.appendChild(dd);
-    now.appendChild(dr);
+    if (!checksReady) now.appendChild(el('div', 'dt-warn', '確認事項の表がまだありません（管理者が SQL を実行すると使えます）'));
+    else {
+      renderChecks(now, pn, machine, no, ro);
+      renderDecisions(now, pn, machine, no, ro);
+    }
   }
 
   const mw = el('div', 'dt-memo');
-  if (no) mw.appendChild(el('span', 'dt-label', '自由メモ'));
+  if (no) mw.appendChild(el('span', 'dt-label', '申し送り・その他'));
   const ta = el('textarea', 'dt-memo-input');
+  if (no) ta.placeholder = '次の人に伝えること・その他（例：次回の図面から新しい表題欄を使う）';
   ta.value = memoOf(pn, machine, no);
   ta.readOnly = ro;
   ta.dataset.key = noteKey(pn, machine, no);
@@ -434,7 +393,7 @@ function renderHistoryOnly() {
   rows.forEach(r => {
     const it = el('div', 'dt-hrow');
     it.appendChild(el('b', 'dt-hdate', fmtMeetingDate(r.meeting_date)));
-    (r.changed || []).forEach(f => it.appendChild(el('span', 'dt-hline', `${SNAP_LABELS[f]}：${histValue(f, r.base[f])} → ${histValue(f, r.cur[f])}`)));
+    histLines(r).forEach(l => it.appendChild(el('span', 'dt-hline', `${l.k}：${l.v}`)));
     hs.appendChild(it);
   });
 }
@@ -520,34 +479,29 @@ function saveStatus(patch) {
   });
 }
 
-function saveInfo(patch) {
-  return runSave(async (pn, machine, no) => {
-    const key = noteKey(pn, machine, no);
-    const cur = { ball: null, due_date: null, steps: null, ...(itemInfo[key] || {}), ...patch };
-    const at = await guardedWrite('denki_item_info', { project_number: pn, machine, process_no: no },
-      { ball: cur.ball || null, due_date: cur.due_date || null, steps: cur.steps || null }, (itemInfo[key] || {}).updated_at);
-    itemInfo[key] = { ...cur, updated_at: at };
-  });
+// 保存中のものを覚えておき、別のマスへ移る・会議を終える前に待つ
+const pendingSaves = new Set();
+function trackSave(p) {
+  pendingSaves.add(p);
+  return p.finally(() => pendingSaves.delete(p));
 }
-
-let memoSaving = null;
 function saveMemoFrom(ta) {
   if (!canEdit || !sheetSel || ta.dataset.key !== noteKey(sheetSel.pn, sheetSel.machine, sheetSel.no)) return Promise.resolve();
   const body = ta.value.replace(/\s+$/, '');
   if (body === memoOf(sheetSel.pn, sheetSel.machine, sheetSel.no)) return Promise.resolve();
-  memoSaving = runSave(async (pn, machine, no) => {
+  return trackSave(runSave(async (pn, machine, no) => {
     const key = noteKey(pn, machine, no);
     const at = await guardedWrite('denki_item_memos', { project_number: pn, machine, process_no: no },
       { body }, (itemMemos[key] || {}).updated_at, !body);
     if (body) itemMemos[key] = { body, updated_at: at }; else delete itemMemos[key];
-  }).finally(() => { memoSaving = null; });
-  return memoSaving;
+  }));
 }
-// 別のマスへ移る・会議を終える前に、入力中のメモを保存する
+// 別のマスへ移る・会議を終える前に、入力中の欄を保存する
 async function flushDetailMemo() {
-  const ta = document.querySelector('#sheet-detail .dt-memo-input');
-  if (ta && document.activeElement === ta) ta.blur();
-  if (memoSaving) await memoSaving;
+  const ae = document.activeElement;
+  if (ae && document.getElementById('sheet-detail').contains(ae)) ae.blur();
+  await new Promise(r => setTimeout(r, 0)); // 決定事項の追加は少し遅れて保存を始める
+  while (pendingSaves.size) await Promise.all([...pendingSaves]);
 }
 
 // ─── 会議中の自動記録 ─────────────────────────────────
@@ -562,7 +516,8 @@ async function recordHistory(pn, machine, no, before) {
     if (ex.error) throw ex.error;
     const base = ex.data ? ex.data.base : before;
     const cur = snapOf(pn, machine, no);
-    const changed = SNAP_FIELDS.filter(f => (cur[f] || '') !== (base[f] || ''));
+    // 以前の記録（step・ball・due）があっても、今の欄だけで比べる
+    const changed = SNAP_FIELDS.filter(f => !snapEq(cur[f], base[f]));
     if (!changed.length) {
       if (ex.data) { const r = await sb.from('denki_history').delete().match(match); if (r.error) throw r.error; }
       delete todayHistory[key];

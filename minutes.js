@@ -71,7 +71,7 @@ function minutesGroups() {
     m.items.push({
       no: r.process_no ? String(r.process_no) : '－',
       name: procName(r.process_no, r.project_number),
-      lines: (r.changed || []).map(f => ({ k: SNAP_LABELS[f], v: f === 'memo' ? (r.cur[f] || '（なし）') : `${histValue(f, r.base[f])} → ${histValue(f, r.cur[f])}` })),
+      lines: histLines(r),
     });
   });
   return groups;

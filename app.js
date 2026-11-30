@@ -103,22 +103,22 @@ async function loadData() {
     .sort((a, b) => a.project_number.localeCompare(b.project_number) || a.sort_order - b.sort_order);
   currentProjects = allColumns.filter(c => !denkiCompleted.has(c.project_number));
 
-  ganttTasks = {}; colTasks = {}; ganttOther = {}; statusMap = {}; itemMemos = {}; itemInfo = {};
+  ganttTasks = {}; colTasks = {}; ganttOther = {}; statusMap = {}; itemMemos = {}; itemChecks = {}; itemDecisions = {};
   if (currentProjects.length === 0) return;
 
   const projectNumbers = [...new Set(currentProjects.map(p => p.project_number))];
-  const [tasks, statusRows, memoRows, infoRows] = await Promise.all([
+  const [tasks, statusRows, memoRows] = await Promise.all([
     fetchTasks(projectNumbers),
     fetchAll(() => sb.from('denki_process_status')
       .select('project_number, machine, process_no, status, start_date, end_date, updated_at')
       .in('project_number', projectNumbers).order('project_number').order('machine').order('process_no')),
     fetchAll(() => sb.from('denki_item_memos').select('project_number, machine, process_no, body, updated_at')
       .in('project_number', [...projectNumbers, GLOBAL_PN]).order('project_number')),
-    fetchAll(() => sb.from('denki_item_info').select('project_number, machine, process_no, ball, due_date, steps, updated_at')
-      .in('project_number', projectNumbers).order('project_number')),
+    loadChecks(projectNumbers),
+    // 担当者の一覧（読めなくても表は出す）
+    loadPeople().catch(e => console.warn('担当者の一覧を読めません', e)),
   ]);
   memoRows.forEach(r => { itemMemos[noteKey(r.project_number, r.machine, r.process_no)] = { body: r.body, updated_at: r.updated_at }; });
-  infoRows.forEach(r => { itemInfo[noteKey(r.project_number, r.machine, r.process_no)] = r; });
 
   tasks.forEach(t => {
     if (t.customer_name && !customerOf[t.project_number]) customerOf[t.project_number] = t.customer_name;

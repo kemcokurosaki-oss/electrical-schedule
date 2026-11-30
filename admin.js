@@ -211,7 +211,7 @@ function renderStepEditor(ui, focusIdx) {
   const body = el('div', 'am-edbody');
   const col = el('div', 'am-edcol');
   col.appendChild(el('span', 'am-label', 'ステップ（上から順に進めます）'));
-  if (!cur.length) col.appendChild(el('div', 'am-nosteps', 'ステップなし。詳細パネルにステップの欄は出ません。'));
+  if (!cur.length) col.appendChild(el('div', 'am-nosteps', 'ステップなし。詳細パネルでは、確認事項を自由に追加して使います。'));
   const inputs = [];
   cur.forEach((text, i) => {
     const row = el('div', 'am-step');
@@ -250,7 +250,7 @@ function renderStepPreview(ui) {
   ui.preview.innerHTML = '';
   ui.preview.appendChild(el('span', 'am-label', '詳細パネルでの見え方'));
   const steps = stepDraft[stepSel] || [];
-  if (!steps.length) { ui.preview.appendChild(el('span', 'am-hint', 'ステップの欄は出ません')); return; }
+  if (!steps.length) { ui.preview.appendChild(el('span', 'am-hint', 'ステップの行は出ません（確認事項を自由に追加して使います）')); return; }
   const box = el('div', 'dt-steps');
   steps.forEach((s, i) => {
     const r = el('div', 'dt-step' + (i === 0 ? ' next' : ''));
