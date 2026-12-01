@@ -186,7 +186,7 @@ function renderStepItems(ui) {
   PROCESSES.forEach(p => {
     const n = stepClean(stepDraft[p.no]).length;
     const b = amBtn('am-item' + (p.no === stepSel ? ' on' : ''), null, () => { stepSel = p.no; renderStepItems(ui); renderStepEditor(ui); });
-    b.appendChild(el('b', '', String(p.no)));
+    b.appendChild(el('b', '', dispNo(p.no)));
     b.appendChild(el('span', 'nm', p.name));
     const meta = el('span', 'meta');
     if (stepChanged(p.no)) { const d = el('i', 'dot'); d.title = '保存していない変更'; meta.appendChild(d); }
@@ -204,7 +204,7 @@ function renderStepEditor(ui, focusIdx) {
   ui.right.innerHTML = '';
 
   const head = el('div', 'am-edhead');
-  head.appendChild(el('b', 'no', String(p.no)));
+  head.appendChild(el('b', 'no', dispNo(p.no)));
   head.appendChild(el('b', 'nm', p.name));
   ui.right.appendChild(head);
 

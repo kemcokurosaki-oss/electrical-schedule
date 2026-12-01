@@ -69,7 +69,7 @@ function minutesGroups() {
     let m = g.machines.find(x => x.name === r.machine);
     if (!m) g.machines.push(m = { name: r.machine, items: [] });
     m.items.push({
-      no: r.process_no ? String(r.process_no) : '－',
+      no: r.process_no ? dispNo(r.process_no) : '－',
       name: procName(r.process_no, r.project_number),
       lines: histLines(r),
     });

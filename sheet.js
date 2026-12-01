@@ -15,16 +15,17 @@ try { sheetPn = localStorage.getItem('denki_sheet_pn') || null; } catch (_) { /*
 
 const SHEET_OTHER_NO = 0;
 const GLOBAL_PN = '全体'; // 全体の決定事項を入れる工番の代わりの名前
+// nos は項目のキー（config.js の PROCESSES の no）
 const SHEET_GROUPS = [
-  { name: '設計情報の入手', from: 1, to: 7 },
-  { name: '機器・操作盤', from: 8, to: 12 },
-  { name: '電気図面・手配', from: 13, to: 17 },
-  { name: '製作・試運転', from: 18, to: 22 },
+  { name: '設計情報の入手', nos: [1, 4, 6, 7] },
+  { name: '機器・操作盤', nos: [8, 10, 12] },
+  { name: '電気図面・手配', nos: [13, 14, 17] },
+  { name: '製作・試運転', nos: [18, 19, 20, 22] },
 ];
 // 列の見出しに出す短い名前
-const PROC_SHORT = { 1: '既設図面', 2: 'リスト', 3: '部品表\nM・C', 4: '部品表\nM・S・I', 5: 'エア回路', 6: '油圧回路', 7: '運転方案',
-  8: '長納期品\n手配', 9: '機器リスト', 10: 'リスト確認', 11: '操作盤\n外形図', 12: '操作盤\n外形図確認', 13: '電気図面', 14: '部品手配', 15: '確認用図',
-  16: '確認用確認', 17: '最終図面', 18: '部品入荷', 19: '艤装開始', 20: '盤組開始', 21: '盤立上げ', 22: '試運転' };
+const PROC_SHORT = { 1: '既設図面', 4: '購入\n部品表', 6: '回路図', 7: '運転方案',
+  8: '長納期品\n手配', 10: '機器リスト', 12: '操作盤\n外形図', 13: '電気図面', 14: '部品手配',
+  17: '最終図面', 18: '部品入荷', 19: '艤装開始', 20: '盤組開始', 22: '試運転' };
 const ST_CLASS = { '作業中': 'wip', '確認依頼中': 'wait', '手配中': 'order', '完了': 'done', '対象外': 'na', '未': 'yet' };
 const SNAP_FIELDS = ['st', 'sched', 'checks', 'decide', 'memo'];
 // step・ball・due は以前の記録を表示するためだけに残す
@@ -32,7 +33,11 @@ const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ba
 const TRUCK_SVG = '<svg class="v2-truck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5h11v9h-11z M13.5 9.5h4l3 3v3h-7z"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>';
 
 function noteKey(pn, machine, no) { return `${pn}|${machine || ''}|${no || 0}`; }
-function procName(no, pn) { return no ? (PROCESSES.find(p => p.no === no) || {}).name || '' : pn === GLOBAL_PN ? '決定事項' : 'その他のメモ'; }
+function procName(no, pn) {
+  if (!no) return pn === GLOBAL_PN ? '決定事項' : 'その他のメモ';
+  const p = PROCESSES.find(x => x.no === no);
+  return p ? p.name : OLD_PROCESS_NAMES[no] ? `${OLD_PROCESS_NAMES[no]}（まとめる前の項目）` : '';
+}
 function recOf(pn, machine, no) { return statusMap[`${pn}__${machine}__${no}`] || {}; }
 function dateOf(rec) { return rec.end_date || rec.start_date || ''; }
 function daysFromToday(d) { return Math.round((parseLocalDate(d) - todayStart()) / 86400000); }
@@ -75,7 +80,7 @@ function shipDateOf(col) {
 // 段階の全部の項目が完了・対象外なら、最初は閉じて表示する
 function groupIsOpen(g, cols) {
   if (groupOpenOverride[g.name] !== undefined) return groupOpenOverride[g.name];
-  return !cols.every(c => { for (let no = g.from; no <= g.to; no++) { const s = recOf(c.project_number, c.machine, no).status; if (s !== '完了' && s !== '対象外') return false; } return true; });
+  return !cols.every(c => g.nos.every(no => { const s = recOf(c.project_number, c.machine, no).status; return s === '完了' || s === '対象外'; }));
 }
 
 // 議事録用に、項目の今の内容をまとめる
@@ -119,18 +124,18 @@ function renderSheet() {
     t.type = 'button';
     t.title = '押すとたたむ／開く';
     t.innerHTML = `<span class="v2-caret">${opens[i] ? '▼' : '▶'}</span><span></span>`;
-    t.lastChild.textContent = opens[i] ? g.name : `${g.from}～${g.to}`;
+    t.lastChild.textContent = opens[i] ? g.name : `${dispNo(g.nos[0])}～${dispNo(g.nos[g.nos.length - 1])}`;
     t.addEventListener('click', () => { groupOpenOverride[g.name] = !opens[i]; renderSheet(); });
     gh.appendChild(t);
     if (opens[i]) {
       const nums = el('div', 'v2-nums');
-      for (let no = g.from; no <= g.to; no++) {
+      g.nos.forEach(no => {
         const n = el('div', 'v2-num' + (sheetSel && sheetSel.no === no ? ' sel' : ''));
-        n.title = `${no} ${procName(no)}`;
-        n.appendChild(el('b', '', String(no)));
+        n.title = `${dispNo(no)} ${procName(no)}`;
+        n.appendChild(el('b', '', dispNo(no)));
         n.appendChild(el('span', '', PROC_SHORT[no] || ''));
         nums.appendChild(n);
-      }
+      });
       gh.appendChild(nums);
     } else {
       const s = el('div', 'v2-num-closed', g.name);
@@ -181,10 +186,10 @@ function machineRow(col, opens) {
   SHEET_GROUPS.forEach((g, i) => {
     const box = el('div', 'v2-gcells' + (opens[i] ? '' : ' closed'));
     if (opens[i]) {
-      for (let no = g.from; no <= g.to; no++) box.appendChild(sheetCell(col, no));
+      g.nos.forEach(no => box.appendChild(sheetCell(col, no)));
     } else {
       let d = 0, t = 0;
-      for (let no = g.from; no <= g.to; no++) { const s = recOf(pn, machine, no).status; if (s === '対象外') continue; t++; if (s === '完了') d++; }
+      g.nos.forEach(no => { const s = recOf(pn, machine, no).status; if (s === '対象外') return; t++; if (s === '完了') d++; });
       const s = el('button', 'v2-gsum' + (t === d ? ' all' : ''), t === 0 ? '対象外' : t === d ? '✓ 完了' : `${d}/${t} 完了`);
       s.type = 'button';
       s.title = `${g.name}（押すと開く）`;
@@ -216,7 +221,7 @@ function sheetCell(col, no) {
   c.textContent = st === '対象外' ? '' : miss ? '日付なし' : md(dateOf(rec));
   if (hasNote(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) c.classList.add('sel');
-  c.title = `${no} ${procName(no)}\n${st || '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
+  c.title = `${dispNo(no)} ${procName(no)}\n${st || '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
   c.addEventListener('click', () => selectCell(pn, machine, no));
   return c;
 }
@@ -285,20 +290,21 @@ function renderDetail(force) {
   // 項目名と前後の項目
   const ttl = el('div', 'dt-item');
   const nm = el('div', 'dt-name');
-  if (no) nm.appendChild(el('span', 'dt-no', String(no)));
+  if (no) nm.appendChild(el('span', 'dt-no', dispNo(no)));
   nm.appendChild(el('b', '', procName(no, pn)));
   ttl.appendChild(nm);
   if (no && PROCESS_FLOW[no]) ttl.appendChild(el('span', 'dt-flow', PROCESS_FLOW[no]));
   if (no) {
     const nav = el('div', 'dt-nav');
-    const mk = (label, to) => {
+    const idx = PROCESSES.findIndex(p => p.no === no);
+    const mk = (label, i) => {
       const b = el('button', 'dt-navbtn', label);
       b.type = 'button';
-      b.disabled = to < 1 || to > PROCESSES.length;
-      b.addEventListener('click', () => selectCell(pn, machine, to));
+      b.disabled = idx < 0 || i < 0 || i >= PROCESSES.length;
+      if (!b.disabled) b.addEventListener('click', () => selectCell(pn, machine, PROCESSES[i].no));
       nav.appendChild(b);
     };
-    mk('‹ 前の項目', no - 1); mk('次の項目 ›', no + 1);
+    mk('‹ 前の項目', idx - 1); mk('次の項目 ›', idx + 1);
     box.appendChild(nav); // 詳細欄の一番下に固定（スクロールしても見える）
   }
   body.appendChild(ttl);
@@ -312,7 +318,7 @@ function renderDetail(force) {
     const locked = lockedDateNote(no);
     di.type = 'date'; di.value = date; di.disabled = ro || !!locked;
     di.addEventListener('click', () => { try { di.showPicker(); } catch (_) { /* 対応していないブラウザ */ } });
-    // 1〜13 はほかの項目も連動してずれる（schedule.js）
+    // 1〜8 はほかの項目も連動してずれる（schedule.js）
     di.addEventListener('change', () => changeItemDate(pn, machine, no, di.value));
     row.appendChild(di);
     if (due && date) {

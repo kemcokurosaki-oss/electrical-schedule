@@ -1,23 +1,24 @@
 // ─── 標準日程（予定日の自動入力・連動） ─────────────────────
 // 基準は盤組開始日（No.20）。盤組開始日が月曜日でなければ、その週の月曜日を基準にして計算する。
-// 日数は「○週前」で決めるので、基準が月曜日なら 1〜18 もすべて月曜日になる。
-//   1〜13 … 盤組開始の○週前。どれかを手で変えたら、ほかの 1〜13 も同じ日数だけずらす（完了・対象外は除く）
-//   14    … 盤組開始の○週前。手では変えられない。1〜13 の連動では動かない
-//   15〜18 … 盤組開始の○週前。手で変えられる
-//   19・20・22 … 全体工程表の「電気艤装」「盤組立」「試運転」の日付をそのまま使う（電気工程表では変えられない）
-//   21    … 試運転開始の○週前。手で変えられる
-//   工程表で盤組開始日が変わったら 1〜18、試運転開始日が変わったら 21 を、確認してから同じ日数だけずらす
+// 日数は「○週前」で決めるので、基準が月曜日なら盤組開始が基準の項目もすべて月曜日になる。
+// 番号は項目のキー（config.js の PROCESSES の no）。画面の番号は（ ）の中
+//   1〜13（画面 1〜8） … 盤組開始の○週前。どれかを手で変えたら、ほかも同じ日数だけずらす（完了・対象外は除く）
+//   14（画面 9）       … 盤組開始の○週前。手では変えられない。上の連動では動かない
+//   17・18（画面 10・11） … 盤組開始の○週前。手で変えられる
+//   19・20・22（画面 12〜14） … 全体工程表の「電気艤装」「盤組立」「試運転」の日付をそのまま使う（電気工程表では変えられない）
+//   工程表で盤組開始日が変わったら、盤組開始が基準の項目を、確認してから同じ日数だけずらす
+//   ※ 2026-12-01 に項目をまとめた。旧21（試運転開始の○週前）は試運転開始日のステップになったので、試運転開始が基準の項目は今は無い
 // 標準日程（○週前）は管理画面の「標準日程の設定」で変える（denki_schedule_rules）。
 // 標準日程で予定日を入れるのは、新しく追加した工番・機械だけ（denki_columns.sched_filled_at が空の列）
+// まとめた項目は、最後の旧項目の○週前を使う（購入部品表＝旧4・回路図＝旧6・機器リスト＝旧10・操作盤外形図＝旧12）
 const SCHED_DEFAULT_WEEKS = {
-   1: 41,  2: 39,  3: 36,  4: 34,  5: 30,  6: 30,  7: 32,  8: 30,  9: 24,
-  10: 21, 11: 19, 12: 17, 13: 15, 14: 11, 15: 5, 16: 4, 17: 2, 18: 1,
-  21: 1,   // 試運転開始の○週前
+   1: 41,  4: 34,  6: 30,  7: 32,  8: 30, 10: 21, 12: 17, 13: 15, 14: 11, 17: 2, 18: 1,
   ship: 10, // 盤組立のタスクが無いとき、工場出荷日の○週前を盤組開始日とする
 };
-const SCHED_BANKUMI_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]; // 盤組開始が基準
-const SCHED_CHAIN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]; // どれかを変えたら一緒に動く
-const SCHED_TEST_NOS = [21];                                     // 試運転開始が基準
+const SCHED_BANKUMI_NOS = [1, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]; // 盤組開始が基準
+const SCHED_CHAIN = [1, 4, 6, 7, 8, 10, 12, 13];                  // どれかを変えたら一緒に動く（画面 1〜8）
+const SCHED_CHAIN_LABEL = '1〜8';
+const SCHED_TEST_NOS = [];                                         // 試運転開始が基準（今は無い）
 const SCHED_LINK = { 19: '電気艤装', 20: '盤組立', 22: '試運転' }; // 全体工程表の日付（変更不可）
 const SCHED_LOCKED = [14, 19, 20, 22];                           // 手では変えられない
 const SCHED_MAX_WEEKS = 104;
@@ -171,7 +172,7 @@ async function followBase(col, label, field, now, name, nos, byMonday) {
   const targets = nos.filter(no => { const r = recOf(pn, machine, no); return !isSkipStatus(r.status) && dateOf(r); });
   if (!days || !targets.length) return claimColumn(col, { [field]: now }, field, old);
   const ok = confirm(`工程表で ${label} の${name}が ${ymd(old)} → ${ymd(now)} に変わりました。\n\n` +
-    `電気工程表の予定日（No.${targets.join('・')}）を ${shiftText(days)} ずらしますか？\n` +
+    `電気工程表の予定日（No.${targets.map(dispNo).join('・')}）を ${shiftText(days)} ずらしますか？\n` +
     '（完了・対象外の項目は動かしません。「キャンセル」を押すと、今の予定日のままにします）');
   if (!await claimColumn(col, { [field]: now }, field, old)) return false; // ほかの人が先に反映した
   if (!ok) return false;
@@ -180,14 +181,14 @@ async function followBase(col, label, field, now, name, nos, byMonday) {
 }
 
 // ─── 詳細パネルで予定日を手で変えたとき ──────────────────────
-// 1〜13 のどれかを変えたら、ほかの 1〜13（完了・対象外・日付なしを除く）も同じ日数だけずらす
+// 連動する項目（SCHED_CHAIN）のどれかを変えたら、ほかの連動する項目（完了・対象外・日付なしを除く）も同じ日数だけずらす
 async function changeItemDate(pn, machine, no, value) {
   const old = dateOf(recOf(pn, machine, no));
   const days = old && value ? daysBetween(old, value) : 0;
   const others = days && SCHED_CHAIN.includes(no)
     ? SCHED_CHAIN.filter(n => { if (n === no) return false; const r = recOf(pn, machine, n); return !isSkipStatus(r.status) && dateOf(r); })
     : [];
-  const follow = others.length > 0 && confirm(`ほかの 1〜13 の項目（No.${others.join('・')}）も ${shiftText(days)} ずらしますか？\n` +
+  const follow = others.length > 0 && confirm(`ほかの ${SCHED_CHAIN_LABEL} の項目（No.${others.map(dispNo).join('・')}）も ${shiftText(days)} ずらしますか？\n` +
     '（完了・対象外の項目は動かしません。「キャンセル」を押すと、この項目だけ変えます）');
   await saveStatus({ start_date: value || null, end_date: value || null });
   if (!follow || dateOf(recOf(pn, machine, no)) !== value) return; // 保存できなかったときはずらさない
@@ -255,11 +256,12 @@ function openRules(view) {
   };
   PROCESSES.forEach(p => {
     const no = p.no;
-    if (SCHED_LINK[no]) row(String(no), p.name, `工程表の「${SCHED_LINK[no]}」`, null, '工程表の日付をそのまま使う（変更不可）');
-    else if (SCHED_TEST_NOS.includes(no)) row(String(no), p.name, '試運転開始', no, '手で変えられる。試運転開始日が変わったら確認してずらす');
-    else if (no === 14) row(String(no), p.name, '盤組開始', no, '手では変えられない。盤組開始日が変わったら動く');
-    else if (SCHED_CHAIN.includes(no)) row(String(no), p.name, '盤組開始', no, '1〜13 のどれかを変えたら一緒に動く');
-    else row(String(no), p.name, '盤組開始', no, '手で変えられる。盤組開始日が変わったら確認してずらす');
+    const dn = dispNo(no);
+    if (SCHED_LINK[no]) row(dn, p.name, `工程表の「${SCHED_LINK[no]}」`, null, '工程表の日付をそのまま使う（変更不可）');
+    else if (SCHED_TEST_NOS.includes(no)) row(dn, p.name, '試運転開始', no, '手で変えられる。試運転開始日が変わったら確認してずらす');
+    else if (no === 14) row(dn, p.name, '盤組開始', no, '手では変えられない。盤組開始日が変わったら動く');
+    else if (SCHED_CHAIN.includes(no)) row(dn, p.name, '盤組開始', no, `${SCHED_CHAIN_LABEL} のどれかを変えたら一緒に動く`);
+    else row(dn, p.name, '盤組開始', no, '手で変えられる。盤組開始日が変わったら確認してずらす');
   });
   row('—', '盤組立のタスクが無いときの盤組開始日', '工場出荷', 'ship', 'この日の週の月曜日を盤組開始日とする');
   tbl.appendChild(tbody);
