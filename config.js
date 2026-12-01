@@ -15,7 +15,7 @@ const PROCESSES = [
   { no:  5, name: 'エア回路図出図' },
   { no:  6, name: '油圧回路図出図' },
   { no:  7, name: '運転方案（センサ選定）' },
-  { no:  8, name: '先行手配（PLC等）' },
+  { no:  8, name: '長納期品手配（PLC等）' },
   { no:  9, name: '機器リスト出図' },
   { no: 10, name: '機器リスト確認' },
   { no: 11, name: '操作盤外形図出図' },
