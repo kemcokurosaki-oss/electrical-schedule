@@ -2,12 +2,14 @@
 // 項目ごとの「今の状況」を1行ずつ管理する（sheet.js の詳細表示から使う）
 //   確認事項 … denki_item_checks（ステップは kind='step'、自由に足した行は kind='free'）
 //               ステップの行は、何か入れるまで DB に無い（無いときの済/未は、状態が完了かどうかで決まる）
+//               skipped=true のステップは、その工番・機械では「不要」（数にも次の行にも入れない）
 //   決定事項 … denki_item_decisions（項目ごとに1行の自由に書く欄。decided_on は最後に書き直した日）
 //   担当者   … profiles・notification_recipients・members をメールでまとめた一覧（承認フローと同じ表）
 let itemChecks = {};     // noteKey → 行の配列（作った順）
 let itemDecisions = {};  // noteKey → 行の配列
 let people = [];         // [{ name, email, dept }]
 let checksReady = true;  // 新しい表を読めるか（SQL を実行するまで false）
+let skipReady = true;    // ステップの要・不要（skipped の列）を使えるか（SQL を実行するまで false）
 const CUSTOMER = '客先'; // 社外の相手。アラートは行を作った人へ送る
 
 // ─── 読み込み ─────────────────────────────────────────
@@ -37,10 +39,13 @@ function sortDecisions(rows) { return rows.sort((a, b) => String(a.decided_on).l
 async function loadChecks(projectNumbers) {
   itemChecks = {}; itemDecisions = {};
   try {
-    const [cs, ds] = await Promise.all([
+    const [cs, ds, sk] = await Promise.all([
       fetchAll(() => sb.from('denki_item_checks').select('*').in('project_number', projectNumbers).order('created_at')),
       fetchAll(() => sb.from('denki_item_decisions').select('*').in('project_number', projectNumbers).order('decided_on')),
+      sb.from('denki_item_checks').select('skipped').limit(1),
     ]);
+    skipReady = !sk.error;
+    if (sk.error) console.warn('denki_item_checks の skipped を読めないため、ステップの要・不要を切り替えられません（SQL を実行していない？）', sk.error);
     cs.forEach(r => { (itemChecks[noteKey(r.project_number, r.machine, r.process_no)] ||= []).push(r); });
     ds.forEach(r => { (itemDecisions[noteKey(r.project_number, r.machine, r.process_no)] ||= []).push(r); });
     Object.values(itemChecks).forEach(sortChecks);
@@ -69,26 +74,29 @@ function checkRows(pn, machine, no) {
   const defs = stepDefs[no] || [];
   const done0 = recOf(pn, machine, no).status === '完了';
   const steps = defs.map(label => saved.find(r => r.kind === 'step' && r.label === label)
-    || { id: null, kind: 'step', label, done: done0, assignee_email: null, assignee_name: null, due_date: null });
+    || { id: null, kind: 'step', label, done: done0, skipped: false, assignee_email: null, assignee_name: null, due_date: null });
   const free = saved.filter(r => r.kind !== 'step' || !defs.includes(r.label)).map(r => r.kind === 'step' ? { ...r, orphan: true } : r);
   return [...steps, ...free];
 }
 function decisionsOf(pn, machine, no) { return itemDecisions[noteKey(pn, machine, no)] || []; }
 function decisionText(pn, machine, no) { return decisionsOf(pn, machine, no).map(r => r.body).join('\n\n'); }
+// 不要にしたステップは、済/未の数に入れない
+const isSkipped = r => r.kind === 'step' && !r.orphan && !!r.skipped;
 function checkCountText(rows) {
+  rows = rows.filter(r => !isSkipped(r));
   if (!rows.length) return '';
   const n = rows.filter(r => r.done).length;
   return n === rows.length ? '✓ すべて済' : `${n} / ${rows.length}`;
 }
 function checkDue(r) {
-  if (r.done || !r.due_date) return '';
+  if (r.done || isSkipped(r) || !r.due_date) return '';
   const n = daysFromToday(r.due_date);
   return n < 0 ? 'late' : n <= WARN_DAYS ? 'soon' : '';
 }
 
 // 議事録用
 function checksSnap(pn, machine, no) {
-  return checkRows(pn, machine, no).map(r => ({ k: r.kind === 'step' && !r.orphan ? 's:' + r.label : r.id, l: r.label, d: !!r.done, w: r.assignee_name || '', due: r.due_date || '' }));
+  return checkRows(pn, machine, no).map(r => ({ k: r.kind === 'step' && !r.orphan ? 's:' + r.label : r.id, l: r.label, d: !!r.done, x: isSkipped(r), w: r.assignee_name || '', due: r.due_date || '' }));
 }
 function decisionsSnap(pn, machine, no) { return decisionText(pn, machine, no); }
 
@@ -219,19 +227,34 @@ function commitOnce(input, fn) {
 
 function renderChecks(parent, pn, machine, no, ro) {
   const rows = checkRows(pn, machine, no);
-  const next = rows.findIndex(r => !r.done);
+  const next = rows.findIndex(r => !r.done && !isSkipped(r));
   const list = el('div', 'ck-list');
   rows.forEach((r, i) => {
     // 1行に ✓・名前・担当者・期限・× を並べる（期限が近い・過ぎたら期限の欄に色）
-    const it = el('div', 'ck-row' + (r.done ? ' on' : '') + (i === next ? ' next' : ''));
+    const off = isSkipped(r);
+    const it = el('div', 'ck-row' + (off ? ' off' : r.done ? ' on' : '') + (i === next ? ' next' : ''));
     const cb = el('button', 'dt-check ck-box');
-    cb.type = 'button'; cb.disabled = ro; cb.textContent = r.done ? '✓' : '';
+    cb.type = 'button'; cb.disabled = ro || off; cb.textContent = r.done ? '✓' : '';
     cb.title = r.done ? '未に戻す' : '済にする';
     cb.addEventListener('click', () => saveCheck(r, { done: !r.done }));
     it.appendChild(cb);
     const free = !(r.kind === 'step' && !r.orphan);
     if (!free) {
-      it.appendChild(el('span', 'ck-label', r.label));
+      // 決まったステップは、名前の右に要・不要のトグル（この工番・機械だけに効く）
+      const cell = el('div', 'ck-labelcell');
+      cell.appendChild(el('span', 'ck-label', r.label));
+      const tg = el('button', 'ck-tog' + (off ? '' : ' on'));
+      tg.type = 'button';
+      tg.setAttribute('role', 'switch');
+      tg.setAttribute('aria-checked', off ? 'false' : 'true');
+      tg.appendChild(el('span', 'ck-tog-text', off ? '不要' : '要'));
+      tg.appendChild(el('i', 'ck-tog-knob'));
+      tg.disabled = ro || !skipReady;
+      tg.title = !skipReady ? '要・不要の切り替えは、管理者が SQL を実行すると使えます'
+        : off ? 'この工番・機械では不要（押すと必要に戻す）' : 'この工番・機械で必要（押すと不要にする）';
+      tg.addEventListener('click', () => saveCheck(r, { skipped: !off }));
+      cell.appendChild(tg);
+      it.appendChild(cell);
     } else {
       // 名前の欄と × を同じ枠に入れ、担当者・期限を右端にそろえる
       const cell = el('div', 'ck-labelcell');
@@ -248,9 +271,9 @@ function renderChecks(parent, pn, machine, no, ro) {
       }
       it.appendChild(cell);
     }
-    it.appendChild(personSelect(r, ro));
+    it.appendChild(personSelect(r, ro || off));
     const due = checkDue(r);
-    const dd = dateInput('ck-due' + (due ? ' ' + due : ''), r.due_date, ro, v => saveCheck(r, { due_date: v }));
+    const dd = dateInput('ck-due' + (due ? ' ' + due : ''), r.due_date, ro || off, v => saveCheck(r, { due_date: v }));
     if (due) {
       const n = daysFromToday(r.due_date);
       dd.title = due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`;
@@ -299,12 +322,13 @@ function diffChecks(base, cur) {
     const o = b.get(x.k);
     const who = v => v || 'なし', dd = v => v ? md(v) : 'なし';
     if (!o) {
-      const extra = [x.w && `担当 ${x.w}`, x.due && `期限 ${md(x.due)}`, x.d && '済'].filter(Boolean).join('、');
+      const extra = [x.x && '不要', x.w && `担当 ${x.w}`, x.due && `期限 ${md(x.due)}`, x.d && '済'].filter(Boolean).join('、');
       out.push(`追加「${x.l}」${extra ? `（${extra}）` : ''}`); other = true;
       return;
     }
     const parts = [];
     if (o.l !== x.l) parts.push(`名前「${o.l}」→「${x.l}」`);
+    if (!!o.x !== !!x.x) parts.push(x.x ? '不要にする' : '必要に戻す');
     if (o.d !== x.d) parts.push(x.d ? '済' : '未に戻す');
     if (o.w !== x.w) parts.push(`担当 ${who(o.w)} → ${who(x.w)}`);
     if (o.due !== x.due) parts.push(`期限 ${dd(o.due)} → ${dd(x.due)}`);
@@ -314,7 +338,7 @@ function diffChecks(base, cur) {
   });
   (base || []).forEach(x => { if (!c.has(x.k)) { out.push(`削除「${x.l}」`); other = true; } });
   // 状態を完了にして全部が済になったときは、1行にまとめる
-  if (!other && flips.length > 1 && (cur || []).every(x => x.d)) return ['すべて済'];
+  if (!other && flips.length > 1 && (cur || []).every(x => x.d || x.x)) return ['すべて済'];
   return out;
 }
 // 1件の記録（denki_history の行）を、見出しと内容の組に直す

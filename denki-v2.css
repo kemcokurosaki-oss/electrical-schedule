@@ -219,6 +219,17 @@ body.v2 #view-sheet { padding: 12px 16px 12px; gap: 12px; box-sizing: border-box
 .ck-new { height: 40px; padding: 0 12px; border: none; border-top: 1px solid #e3e6ea; font-size: 15px; font-family: inherit; outline: none; box-shadow: inset 0 0 0 2px #2a2f35; }
 .ck-list > .ck-new:first-child { border-top: none; }
 .ck-list > .dt-muted { padding: 10px 12px; }
+/* ステップの要・不要トグル（checks.js）。不要の行は薄く・取り消し線 */
+.ck-labelcell .ck-label { flex: 1; }
+.ck-tog { flex-shrink: 0; position: relative; width: 58px; height: 26px; margin-left: 6px; padding: 0 8px 0 0; border: none; border-radius: 13px;
+  background: #b7bec6; color: #fff; font-size: 12px; font-weight: 700; font-family: inherit; text-align: right; cursor: pointer; transition: background .15s; }
+.ck-tog.on { background: #2f7d4f; text-align: left; padding: 0 0 0 10px; }
+.ck-tog-knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+.ck-tog.on .ck-tog-knob { left: 35px; }
+.ck-tog:disabled { cursor: default; opacity: .6; }
+.ck-row.off { background: #f3f4f6; }
+.ck-row.off .ck-label { color: #9aa1a9; text-decoration: line-through; }
+.ck-row.off .ck-box, .ck-row.off .ck-who, .ck-row.off .ck-due { opacity: .4; cursor: default; }
 
 /* 決定事項（checks.js） */
 .dt-now .dc-box { flex: 0 0 auto; min-height: 0; }
