@@ -2,7 +2,7 @@
 // 1台の機械を1行、項目（config.js の PROCESSES）を横に並べる。マスを押すと右に詳細表示。
 //   予定日・状態 … denki_process_status（予定日は start_date・end_date に同じ日付）
 //   確認事項（ステップ・追加の確認事項）・決定事項 … checks.js（denki_item_checks・denki_item_decisions）
-//   申し送り・その他 … denki_item_memos（項目 0 は機械ごとの「その他のメモ」）
+//   自由メモ … denki_item_memos（決定事項・申し送りをまとめた欄。2026-12-03 から決定事項の欄は出さない）（項目 0 は機械ごとの「その他のメモ」）
 //   ※ denki_item_info（以前の対応中・期限・ステップのチェック）はもう使わない（表とデータは残している）
 //   全体の決定事項 … denki_item_memos の 工番「全体」・機械 ''・項目 0（工番によらないこと）
 //   会議中に変えたところは denki_history に自動で記録し、議事録になる（minutes.js）
@@ -29,7 +29,7 @@ const PROC_SHORT = { 1: '既設図面', 4: '購入\n部品表', 6: '回路図', 
 const ST_CLASS = { '作業中': 'wip', '確認依頼中': 'wait', '手配中': 'order', '完了': 'done', '対象外': 'na', '未': 'yet' };
 const SNAP_FIELDS = ['st', 'sched', 'checks', 'decide', 'memo'];
 // step・ball・due は以前の記録を表示するためだけに残す
-const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', checks: '確認事項', decide: '決定事項', memo: '申し送り・その他' };
+const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', checks: '確認事項', decide: '決定事項', memo: '自由メモ' };
 const TRUCK_SVG = '<svg class="v2-truck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5h11v9h-11z M13.5 9.5h4l3 3v3h-7z"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>';
 
 function noteKey(pn, machine, no) { return `${pn}|${machine || ''}|${no || 0}`; }
@@ -356,14 +356,13 @@ function renderDetail(force) {
     if (!checksReady) now.appendChild(el('div', 'dt-warn', '確認事項の表がまだありません（管理者が SQL を実行すると使えます）'));
     else {
       renderChecks(now, pn, machine, no, ro);
-      renderDecisions(now, pn, machine, no, ro);
     }
   }
 
   const mw = el('div', 'dt-memo');
-  if (no) mw.appendChild(el('span', 'dt-label', '申し送り・その他'));
+  if (no) mw.appendChild(el('span', 'dt-label', '自由メモ'));
   const ta = el('textarea', 'dt-memo-input');
-  if (no) ta.placeholder = '次の人に伝えること・その他（例：次回の図面から新しい表題欄を使う）';
+  if (no) ta.placeholder = '決まったこと・次の人に伝えること・その他（担当や期限があるものはステップに追加）';
   ta.value = memoOf(pn, machine, no);
   ta.readOnly = ro;
   ta.dataset.key = noteKey(pn, machine, no);

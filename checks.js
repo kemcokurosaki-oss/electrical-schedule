@@ -348,7 +348,7 @@ function histLines(r) {
     const b = (r.base || {})[f], c = (r.cur || {})[f];
     if (f === 'checks') diffChecks(b, c).forEach(v => lines.push({ k: '確認事項', v }));
     else if (f === 'decide') lines.push({ k: '決定事項', v: (Array.isArray(c) ? c.map(x => x.body).join('\n') : c) || '（なし）' });
-    else if (f === 'memo') lines.push({ k: r.process_no ? '申し送り・その他' : 'メモ', v: c || '（なし）' });
+    else if (f === 'memo') lines.push({ k: r.process_no ? '自由メモ' : 'メモ', v: c || '（なし）' });
     else lines.push({ k: SNAP_LABELS[f] || f, v: `${histValue(f, b)} → ${histValue(f, c)}` });
   });
   return lines;
