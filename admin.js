@@ -137,6 +137,7 @@ async function setDone(pn, done, two) {
 // ─── ステップの設定 ──────────────────────────────────
 // 左で項目を選び、右でステップを1つずつ編集する。保存するまで反映しない
 let stepDraft = {};     // 工程番号 → 編集中のステップ
+let stepOrig = {};      // 工程番号 → 編集中の各行が、保存済みのどのステップ名から来たか（新しく足した行は null）。名前を変えたら入力済みの行も移すため
 let stepSel = null;     // 選んでいる工程番号
 let stepMsg = '';       // 「保存しました」など
 const stepClean = a => (a || []).map(s => s.trim()).filter(Boolean);
@@ -144,7 +145,7 @@ const stepChanged = no => stepClean(stepDraft[no]).join('\n') !== (stepDefs[no] 
 
 function openSteps(view) {
   stepDraft = {};
-  PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; });
+  PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; stepOrig[p.no] = [...(stepDefs[p.no] || [])]; });
   if (!PROCESSES.some(p => p.no === stepSel)) stepSel = (PROCESSES.find(p => stepDefs[p.no]) || PROCESSES[0]).no;
   stepMsg = '';
 
@@ -200,7 +201,8 @@ function renderStepItems(ui) {
 function renderStepEditor(ui, focusIdx) {
   const p = PROCESSES.find(x => x.no === stepSel);
   const cur = stepDraft[p.no];
-  const set = (arr, f) => { stepDraft[p.no] = arr; stepsUpdated(ui); renderStepEditor(ui, f); };
+  // 並べ替え・追加・削除は、名前と「もとの名前」の両方に同じように行う（足す行は、名前は空・もとの名前は null）
+  const set = (fn, f) => { stepDraft[p.no] = fn([...cur], ''); stepOrig[p.no] = fn([...(stepOrig[p.no] || [])], null); stepsUpdated(ui); renderStepEditor(ui, f); };
   ui.right.innerHTML = '';
 
   const head = el('div', 'am-edhead');
@@ -219,21 +221,21 @@ function renderStepEditor(ui, focusIdx) {
     const inp = el('input');
     inp.type = 'text'; inp.value = text; inp.placeholder = 'ステップ名';
     inp.addEventListener('input', () => { cur[i] = inp.value; stepsUpdated(ui); });
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { const a = [...cur]; a.splice(i + 1, 0, ''); set(a, i + 1); } });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) set((a, blank) => { a.splice(i + 1, 0, blank); return a; }, i + 1); });
     inputs.push(inp);
     row.appendChild(inp);
     const sb_ = (cls, label, title, fn, disabled) => { const b = amBtn('am-sbtn' + cls, label, fn); b.title = title; b.disabled = !!disabled; return b; };
-    row.appendChild(sb_('', '▲', '上へ', () => { const a = [...cur]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; set(a); }, i === 0));
-    row.appendChild(sb_('', '▼', '下へ', () => { const a = [...cur]; [a[i + 1], a[i]] = [a[i], a[i + 1]]; set(a); }, i === cur.length - 1));
-    row.appendChild(sb_(' del', '✕', '削除', () => set(cur.filter((_, k) => k !== i))));
+    row.appendChild(sb_('', '▲', '上へ', () => set(a => { [a[i - 1], a[i]] = [a[i], a[i - 1]]; return a; }), i === 0));
+    row.appendChild(sb_('', '▼', '下へ', () => set(a => { [a[i + 1], a[i]] = [a[i], a[i + 1]]; return a; }), i === cur.length - 1));
+    row.appendChild(sb_(' del', '✕', '削除', () => set(a => a.filter((_, k) => k !== i))));
     col.appendChild(row);
   });
   const add = el('div', 'am-stepadd');
-  add.appendChild(amBtn('am-dashed', '＋ ステップを追加', () => set([...cur, ''], cur.length)));
-  if (cur.length) add.appendChild(amBtn('am-link', 'ステップなしにする', () => set([])));
+  add.appendChild(amBtn('am-dashed', '＋ ステップを追加', () => set((a, blank) => [...a, blank], cur.length)));
+  if (cur.length) add.appendChild(amBtn('am-link', 'ステップなしにする', () => set(() => [])));
   col.appendChild(add);
   if ((stepDefs[p.no] || []).length) {
-    col.appendChild(el('div', 'am-warn', '並べ替えや削除をしても、入力済みのチェックは「上から何番目か」で残ります。チェック済みの機械がある項目は注意してください。'));
+    col.appendChild(el('div', 'am-warn', 'ステップ名を変えると、入力済みのチェック・担当者・期限も新しい名前に移ります。削除したステップの入力は、各機械の確認事項に×付きの行として残ります。'));
   }
   body.appendChild(col);
 
@@ -267,13 +269,41 @@ function renderStepFoot(ui) {
   ui.foot.appendChild(el('span', 'msg' + (stepMsg ? ' ok' : changed.length ? ' dirty' : ''),
     stepMsg || (changed.length ? `保存していない変更：${changed.length}項目` : '変更はありません')));
   const reset = amBtn('am-btn', '元に戻す', () => {
-    PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; });
+    PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; stepOrig[p.no] = [...(stepDefs[p.no] || [])]; });
     stepsUpdated(ui); renderStepEditor(ui);
   });
   const save = amBtn('am-btn dark', '保存', () => saveSteps(ui, save));
   reset.disabled = save.disabled = !changed.length;
   ui.foot.appendChild(reset);
   ui.foot.appendChild(save);
+}
+
+// ステップ名を変えた行は、入力済みの確認事項（kind='step'）の名前も変える。
+// 確認事項はステップ名でつないでいるので、変えないと前の名前の行が×付きの行になり、新しい名前の行が空で出る
+// 新しい名前が保存済みのステップにある（入れ替えなど）ときは移さない
+async function renameStepRows(no, email) {
+  const defs = stepDefs[no] || [], draft = stepDraft[no] || [], orig = stepOrig[no] || [];
+  const renames = [];
+  draft.forEach((s, i) => {
+    const to = String(s || '').trim(), from = orig[i];
+    if (from && to && from !== to && !defs.includes(to) && !renames.some(r => r.to === to)) renames.push({ from, to });
+  });
+  const now = new Date().toISOString();
+  for (const { from, to } of renames) {
+    // 新しい名前の行が前の名前替えの残りとしてあれば、先に追加の確認事項に変える（同じ名前のステップ行は1つまで）
+    let r = await sb.from('denki_item_checks').update({ kind: 'free', updated_at: now, updated_by: email })
+      .eq('process_no', no).eq('kind', 'step').eq('label', to).select('id');
+    if (r.error) throw r.error;
+    r = await sb.from('denki_item_checks').update({ label: to, updated_at: now, updated_by: email })
+      .eq('process_no', no).eq('kind', 'step').eq('label', from).select('id');
+    if (r.error) throw r.error;
+    // 画面に読み込み済みの分も同じように直す
+    Object.values(itemChecks).flat().forEach(c => {
+      if (c.process_no !== no) return;
+      if (c.kind === 'step' && c.label === to) { c.kind = 'free'; c.updated_at = now; c.updated_by = email; }
+      else if (c.kind === 'step' && c.label === from) { c.label = to; c.updated_at = now; c.updated_by = email; }
+    });
+  }
 }
 
 async function saveSteps(ui, btn) {
@@ -287,11 +317,12 @@ async function saveSteps(ui, btn) {
     else dels.push(p.no);
   });
   try {
+    for (const p of PROCESSES) { if (stepChanged(p.no)) await renameStepRows(p.no, email); }
     if (ups.length) { const r = await sb.from('denki_steps').upsert(ups, { onConflict: 'process_no' }).select('process_no'); if (r.error) throw r.error; if (!r.data.length) throw new Error('権限がないか、ログインが切れています'); }
     if (dels.length) { const r = await sb.from('denki_steps').delete().in('process_no', dels); if (r.error) throw r.error; }
     ups.forEach(u => { stepDefs[u.process_no] = u.steps; });
     dels.forEach(n => { delete stepDefs[n]; });
-    PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; });
+    PROCESSES.forEach(p => { stepDraft[p.no] = [...(stepDefs[p.no] || [])]; stepOrig[p.no] = [...(stepDefs[p.no] || [])]; });
     adminDirty = false;
     stepMsg = '保存しました';
     renderStepItems(ui); renderStepEditor(ui); renderStepFoot(ui);
