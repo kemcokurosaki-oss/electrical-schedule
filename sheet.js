@@ -199,7 +199,6 @@ function sheetCell(col, no) {
   if (hasNote(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) c.classList.add('sel');
   c.title = `${dispNo(no)} ${procName(no)}\n${st ? stLabel(st) : '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
-  if (no === LONGLEAD_NO) longleadBadge(c, pn, machine); // 長納期品の件数と⚠（longlead.js）
   c.addEventListener('click', () => selectCell(pn, machine, no));
   return c;
 }
@@ -337,7 +336,6 @@ function renderDetail(force) {
     body.appendChild(band);
     if (locked) body.appendChild(el('div', 'dt-note dt-lock', locked));
     if (isMissingDate(rec)) body.appendChild(el('div', 'dt-warn', '予定日を入れてください（対象外以外は必須です）'));
-    if (no === LONGLEAD_NO) renderLonglead(body, pn, machine); // 資材部の長納期品リスト（longlead.js）
   }
 
   // 今の状況（確認事項を1行ずつ。行ごとに担当者と期限）
