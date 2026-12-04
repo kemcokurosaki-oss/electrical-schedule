@@ -1,0 +1,52 @@
+/* ─── 長納期品リスト（longlead.js） 2026-12-04 ─── */
+/* 進捗確認表のマスの右下：件数・⚠ */
+.ll-badge { position: absolute; right: -4px; bottom: -6px; min-width: 18px; height: 16px; padding: 0 5px; box-sizing: border-box; border-radius: 8px;
+  background: #fff; border: 1px solid #8a929b; color: #2a2f35; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.ll-badge.late { background: #c9463f; border-color: #c9463f; color: #fff; }
+.ll-badge.soon { background: #e6a817; border-color: #e6a817; color: #2a2f35; }
+.ll-badge.done { border-color: #c9ced4; color: #7c858f; }
+
+/* 右の詳細 */
+.ll-sec { display: flex; flex-direction: column; gap: 10px; padding: 14px 0 4px; border-top: 1px solid #e3e6ea; }
+.ll-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ll-head b { font-size: 16px; }
+.ll-src { font-size: 12px; color: #7c858f; }
+.ll-sum { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; font-weight: 700; color: #3f4751; }
+.ll-j { font-size: 12px; font-weight: 700; color: #5b636c; }
+.ll-j.late { color: #962d2a; }
+.ll-j.soon { color: #6e4c00; }
+.ll-group { display: flex; flex-direction: column; gap: 6px; }
+.ll-gtitle { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: #eef0f2; color: #3f4751; align-self: flex-start; }
+.ll-gtitle.cat-3, .ll-chip.cat-3 { background: #f5d5d3; color: #962d2a; }
+.ll-gtitle.cat-2, .ll-chip.cat-2 { background: #f8e6bb; color: #6e4c00; }
+.ll-gtitle.cat-1, .ll-chip.cat-1 { background: #d8eee7; color: #1d6450; }
+.ll-item { padding: 8px 10px; border: 1px solid #e3e6ea; border-left: 4px solid #c9ced4; border-radius: 6px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
+.ll-item.j-test { border-left-color: #c9463f; background: #fdf3f2; }
+.ll-item.j-bankumi { border-left-color: #e6a817; background: #fefaf0; }
+.ll-l1 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ll-name { font-size: 14px; }
+.ll-unit { padding: 1px 6px; border-radius: 4px; background: #e3e8ef; color: #2f3a4a; font-size: 11px; font-weight: 700; }
+.ll-qty { font-size: 13px; color: #3f4751; }
+.ll-no { margin-left: auto; font-size: 11px; color: #9aa1a9; }
+.ll-model { font-size: 12px; color: #3f4751; word-break: break-all; }
+.ll-l3 { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #5b636c; }
+.ll-due { font-weight: 700; color: #2a2f35; }
+.ll-note { font-size: 12px; color: #3f4751; white-space: pre-wrap; }
+.ll-cmt { font-size: 11px; color: #7c858f; white-space: pre-wrap; }
+.ll-toggle { align-self: flex-start; padding: 4px 10px; border: 1px solid #c9ced4; border-radius: 6px; background: #fff; color: #3f4751; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.ll-toggle:hover { background: #eef1f5; }
+
+/* 管理画面の取り込み */
+.ll-imp { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.ll-pick { display: inline-flex; align-items: center; cursor: pointer; }
+.ll-prev { align-self: stretch; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid #b7bec8; border-radius: 10px; background: #fff; }
+.ll-prev-title { font-size: 15px; }
+.ll-prev-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.ll-chip { padding: 3px 9px; border-radius: 4px; background: #eef0f2; color: #3f4751; font-size: 12px; font-weight: 700; }
+.ll-map { border-collapse: collapse; font-size: 13px; }
+.ll-map th, .ll-map td { padding: 5px 12px; border-bottom: 1px solid #e3e6ea; text-align: left; }
+.ll-map th { background: #eef0f2; font-size: 12px; color: #5b636c; }
+.ll-map td.num { text-align: right; }
+.ll-map tr.ng td { background: #fdf3f2; color: #962d2a; font-weight: 700; }
+.ll-prev-foot { display: flex; gap: 10px; }
+.ll-ok { font-size: 14px; font-weight: 700; color: #1d6450; }

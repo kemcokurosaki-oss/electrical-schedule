@@ -1,0 +1,390 @@
+// ─── 長納期品リスト（資材部の「電気品の納期遅れ対応リスト.xlsx」） ─────────────
+// 2026-12-04 追加。Excel は資材部が Teams で編集し、ここでは管理画面から取り込んで見るだけ。
+//   表 … denki_longlead_items（Excel の1行＝1行。取り込みは denki_longlead_replace で全部置き換え）
+//   紐づけ … Excel の工事番号・機械 → 電気工程表の列（工番＋機械）。ユニット（EE・CL など）は分けず、同じ機械にまとめる
+//   判定 … 納期を、同じ機械の「盤組開始日」「試運転開始日」と比べる。旬の表記は 初旬=10日・中旬=20日・下旬=月末
+//   表示 … 進捗確認表の「長納期品手配」（LONGLEAD_NO）のマスに件数と⚠、右の詳細に一覧
+const LONGLEAD_NO = 8;          // 長納期品手配（config.js の PROCESSES の no）
+const LL_BANKUMI_NO = 20;       // 盤組開始日
+const LL_TEST_NO = 22;          // 試運転開始日
+// Excel の機械の書き方が電気工程表と違うもの（工番 → { Excelの機械: 電気工程表の機械 }）
+const LONGLEAD_MACHINE_ALIAS = {
+  '2810': { XT: 'FSBT1', FXT: 'FSBT1', SXT: 'FSBT2' },
+};
+// 分類の並び（先頭の数字）。9 納品済み・6 キャンセルは判定しないで、最初は畳んでおく
+const LL_CAT_ORDER = ['3', '2', '1', '0', '6', '9'];
+const LL_CLOSED_CATS = ['6', '9'];
+
+let longleadItems = [];     // denki_longlead_items の行
+let longleadReady = true;   // 表を読めるか（SQL を実行するまで false）
+let longleadShowDone = false; // 詳細で納品済み・キャンセルも出すか
+
+// ─── 読み込み ─────────────────────────────────────────
+async function loadLonglead() {
+  try {
+    longleadItems = await fetchAll(() => sb.from('denki_longlead_items').select('*').order('row_no'));
+    longleadReady = true;
+  } catch (e) {
+    console.warn('長納期品の表を読めません（SQL を実行していない？）', e);
+    longleadItems = [];
+    longleadReady = false;
+  }
+}
+
+// ─── 紐づけ・判定 ─────────────────────────────────────
+function llNorm(s) { return String(s ?? '').normalize('NFKC').replace(/\s+/g, '').toUpperCase(); }
+function llCatKey(cat) { const m = String(cat || '').trim().match(/^\d/); return m ? m[0] : ''; }
+function llCatName(cat) { return String(cat || '').replace(/^\d+\s*/, '').trim() || '分類なし'; }
+
+// Excel の機械が、電気工程表の列（col）の機械か
+function llMachineMatches(col, pn, excelMachine) {
+  const m = llNorm(excelMachine);
+  if (!m) return false;
+  const alias = (LONGLEAD_MACHINE_ALIAS[pn] || {})[m];
+  if (alias && llNorm(alias) === llNorm(col.machine)) return true;
+  if (llNorm(col.machine) === m) return true;
+  return splitMachines(col.link_machine || col.machine).some(x => llNorm(x) === m);
+}
+// Excel の行が紐づく列（完了工番も含めて探す）
+function llColsOf(item) {
+  const pn = llNorm(item.project_number);
+  return allColumns.filter(c => llNorm(c.project_number) === pn && llMachineMatches(c, c.project_number, item.machine));
+}
+function longleadOf(pn, machine) {
+  const col = allColumns.find(c => c.project_number === pn && c.machine === machine);
+  if (!col) return [];
+  return longleadItems.filter(it => llNorm(it.project_number) === llNorm(pn) && llMachineMatches(col, pn, it.machine));
+}
+// 判定： 'test' 試運転開始に間に合わない / 'bankumi' 盤組開始に間に合わない / '' 間に合う・判定しない
+function llJudge(item, pn, machine) {
+  if (LL_CLOSED_CATS.includes(llCatKey(item.category)) || !item.due_date) return '';
+  const test = dateOf(recOf(pn, machine, LL_TEST_NO)), bank = dateOf(recOf(pn, machine, LL_BANKUMI_NO));
+  if (test && item.due_date > test) return 'test';
+  if (bank && item.due_date > bank) return 'bankumi';
+  return '';
+}
+function llJudgeText(j, pn, machine) {
+  if (j === 'test') return `試運転開始（${md(dateOf(recOf(pn, machine, LL_TEST_NO)))}）に間に合わない`;
+  if (j === 'bankumi') return `盤組開始（${md(dateOf(recOf(pn, machine, LL_BANKUMI_NO)))}）に間に合わない`;
+  return '';
+}
+// マスに出す数：未納品の件数と、間に合わない件数
+function longleadSummary(pn, machine) {
+  const items = longleadOf(pn, machine);
+  const open = items.filter(it => !LL_CLOSED_CATS.includes(llCatKey(it.category)));
+  const judged = open.map(it => llJudge(it, pn, machine));
+  return { total: items.length, open: open.length, test: judged.filter(j => j === 'test').length, bankumi: judged.filter(j => j === 'bankumi').length };
+}
+
+// ─── 進捗確認表のマス ─────────────────────────────────
+function longleadBadge(cell, pn, machine) {
+  if (!longleadReady || !longleadItems.length) return;
+  const s = longleadSummary(pn, machine);
+  if (!s.total) return;
+  const warn = s.test + s.bankumi;
+  const b = el('span', 'll-badge' + (s.test ? ' late' : s.bankumi ? ' soon' : s.open ? '' : ' done'),
+    warn ? `⚠${warn}` : s.open ? `${s.open}件` : '✓');
+  cell.appendChild(b);
+  cell.title += `\n長納期品：未納品 ${s.open}件（全${s.total}件）`
+    + (s.test ? `\n⚠ 試運転開始に間に合わない ${s.test}件` : '')
+    + (s.bankumi ? `\n⚠ 盤組開始に間に合わない ${s.bankumi}件` : '');
+}
+
+// ─── 右の詳細 ─────────────────────────────────────────
+function renderLonglead(parent, pn, machine) {
+  const sec = el('div', 'll-sec');
+  const head = el('div', 'll-head');
+  head.appendChild(el('b', '', '長納期品リスト'));
+  const last = longleadItems.reduce((a, it) => (!a || it.imported_at > a.imported_at ? it : a), null);
+  if (last) head.appendChild(el('span', 'll-src', `資材部のExcel・${fmtImported(last.imported_at)} 取り込み`));
+  sec.appendChild(head);
+  parent.appendChild(sec);
+
+  if (!longleadReady) { sec.appendChild(el('div', 'dt-warn', '長納期品の表がまだありません（管理者が SQL を実行すると使えます）')); return; }
+  if (!longleadItems.length) { sec.appendChild(el('div', 'dt-muted', 'まだ取り込んでいません。管理画面の「長納期品の取り込み」から Excel を取り込んでください。')); return; }
+  const items = longleadOf(pn, machine);
+  if (!items.length) { sec.appendChild(el('div', 'dt-muted', 'Excel に、この機械の長納期品はありません')); return; }
+
+  const s = longleadSummary(pn, machine);
+  const sum = el('div', 'll-sum');
+  sum.appendChild(el('span', '', `未納品 ${s.open}件 ／ 全${s.total}件`));
+  if (s.test) sum.appendChild(el('span', 'll-j late', `⚠ 試運転に間に合わない ${s.test}件`));
+  if (s.bankumi) sum.appendChild(el('span', 'll-j soon', `⚠ 盤組開始に間に合わない ${s.bankumi}件`));
+  const bank = dateOf(recOf(pn, machine, LL_BANKUMI_NO)), test = dateOf(recOf(pn, machine, LL_TEST_NO));
+  if (s.open && !bank && !test) sum.appendChild(el('span', 'll-j', '盤組開始日・試運転開始日が無いので判定していません'));
+  sec.appendChild(sum);
+
+  const groups = {};
+  items.forEach(it => { (groups[llCatKey(it.category)] ||= []).push(it); });
+  const keys = Object.keys(groups).sort((a, b) => llCatIdx(a) - llCatIdx(b));
+  const closedCount = keys.filter(k => LL_CLOSED_CATS.includes(k)).reduce((n, k) => n + groups[k].length, 0);
+  keys.forEach(k => {
+    if (LL_CLOSED_CATS.includes(k) && !longleadShowDone) return;
+    const g = el('div', 'll-group');
+    g.appendChild(el('div', `ll-gtitle cat-${k || 'x'}`, `${llCatName(groups[k][0].category)}　${groups[k].length}件`));
+    groups[k].forEach(it => g.appendChild(llItemRow(it, pn, machine)));
+    sec.appendChild(g);
+  });
+  if (closedCount) {
+    const t = el('button', 'll-toggle', longleadShowDone ? '納品済み・キャンセルを隠す' : `納品済み・キャンセル（${closedCount}件）も表示`);
+    t.type = 'button';
+    t.addEventListener('click', () => { longleadShowDone = !longleadShowDone; renderDetail(); });
+    sec.appendChild(t);
+  }
+}
+function llCatIdx(k) { const i = LL_CAT_ORDER.indexOf(k); return i < 0 ? 99 : i; }
+
+function llItemRow(it, pn, machine) {
+  const j = llJudge(it, pn, machine);
+  const row = el('div', 'll-item' + (j ? ` j-${j}` : ''));
+  const l1 = el('div', 'll-l1');
+  l1.appendChild(el('b', 'll-name', it.item_name || '（品名なし）'));
+  if (it.unit) l1.appendChild(el('span', 'll-unit', it.unit));
+  if (it.quantity) l1.appendChild(el('span', 'll-qty', `×${it.quantity}`));
+  if (it.row_no) l1.appendChild(el('span', 'll-no', `No.${it.row_no}`));
+  row.appendChild(l1);
+  if (it.model) row.appendChild(el('div', 'll-model', it.model));
+  const l3 = el('div', 'll-l3');
+  l3.appendChild(el('span', 'll-due', `納期 ${it.due_text || '未定'}`));
+  if (it.supplier) l3.appendChild(el('span', 'll-sup', it.supplier));
+  row.appendChild(l3);
+  if (j) row.appendChild(el('div', `ll-j ${j === 'test' ? 'late' : 'soon'}`, `⚠ ${llJudgeText(j, pn, machine)}`));
+  if (it.status_note) row.appendChild(el('div', 'll-note', it.status_note));
+  if (it.comment) row.appendChild(el('div', 'll-cmt', it.comment));
+  return row;
+}
+function fmtImported(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// ─── 管理画面：取り込み ───────────────────────────────
+let llPreview = null; // { file, rows }
+
+function openLongleadImport(view) {
+  llPreview = null;
+  const bar = el('div', 'am-bar');
+  bar.appendChild(el('b', '', '資材部の長納期品リスト（Excel）を取り込みます'));
+  bar.appendChild(el('span', 'am-hint', 'Teams から最新の「電気品の納期遅れ対応リスト.xlsx」をダウンロードして選んでください。取り込むと、今のリストは全部置き換わります。'));
+  view.appendChild(bar);
+  const body = el('div', 'll-imp');
+  view.appendChild(body);
+  renderLongleadImport(body);
+}
+
+function renderLongleadImport(body) {
+  body.innerHTML = '';
+  if (!longleadReady) body.appendChild(el('div', 'dt-warn', '長納期品の表がまだありません。先に sql_20261204_longlead_items.sql を SQL Editor で実行してください。'));
+  const last = longleadItems.reduce((a, it) => (!a || it.imported_at > a.imported_at ? it : a), null);
+  body.appendChild(el('div', 'am-hint', last ? `今のリスト：${last.source_file || ''}　${longleadItems.length}件（${fmtImported(last.imported_at)} 取り込み）` : '今のリスト：まだ取り込んでいません'));
+
+  const pick = el('label', 'am-btn ll-pick', 'Excel ファイルを選ぶ');
+  const input = el('input');
+  input.type = 'file'; input.accept = '.xlsx'; input.hidden = true;
+  input.addEventListener('change', async () => {
+    const f = input.files[0];
+    if (!f) return;
+    try {
+      const rows = await readLongleadXlsx(await f.arrayBuffer());
+      llPreview = { file: f.name, rows };
+    } catch (e) {
+      console.error(e);
+      llPreview = null;
+      alert(`Excel を読めませんでした。\n${e.message || e}`);
+    }
+    renderLongleadImport(body);
+  });
+  pick.appendChild(input);
+  body.appendChild(pick);
+  if (llPreview) body.appendChild(llPreviewView(body));
+}
+
+function llPreviewView(body) {
+  const { file, rows } = llPreview;
+  const box = el('div', 'll-prev');
+  box.appendChild(el('b', 'll-prev-title', `${file}　${rows.length}件`));
+
+  // 分類ごとの件数
+  const cats = {};
+  rows.forEach(r => { const k = r.category || '分類なし'; cats[k] = (cats[k] || 0) + 1; });
+  const cl = el('div', 'll-prev-cats');
+  Object.keys(cats).sort((a, b) => llCatIdx(llCatKey(a)) - llCatIdx(llCatKey(b)))
+    .forEach(k => cl.appendChild(el('span', `ll-chip cat-${llCatKey(k) || 'x'}`, `${llCatName(k)} ${cats[k]}`)));
+  box.appendChild(cl);
+
+  // 工番・Excelの機械ごとに、電気工程表のどの機械に紐づくか
+  const map = new Map();
+  rows.forEach(r => {
+    const key = `${r.project_number}|${r.machine}`;
+    if (!map.has(key)) map.set(key, { pn: r.project_number, m: r.machine, n: 0, cols: llColsOf(r) });
+    map.get(key).n++;
+  });
+  const list = [...map.values()].sort((a, b) => (a.cols.length ? 1 : 0) - (b.cols.length ? 1 : 0) || String(a.pn).localeCompare(String(b.pn)) || String(a.m).localeCompare(String(b.m)));
+  const ng = list.filter(x => !x.cols.length);
+  if (ng.length) box.appendChild(el('div', 'dt-warn', `電気工程表の機械に紐づかない行が ${ng.reduce((n, x) => n + x.n, 0)}件あります（取り込みはできます。表示されないだけです）`));
+  const tbl = el('table', 'll-map');
+  tbl.innerHTML = '<thead><tr><th>工番</th><th>Excelの機械</th><th>件数</th><th>電気工程表の機械</th></tr></thead>';
+  const tb = el('tbody');
+  list.forEach(x => {
+    const tr = el('tr', x.cols.length ? '' : 'ng');
+    tr.appendChild(el('td', '', x.pn || '（なし）'));
+    tr.appendChild(el('td', '', x.m || '（なし）'));
+    tr.appendChild(el('td', 'num', String(x.n)));
+    tr.appendChild(el('td', '', x.cols.length ? x.cols.map(c => c.machine).join('・') : '紐づかない'));
+    tb.appendChild(tr);
+  });
+  tbl.appendChild(tb);
+  box.appendChild(tbl);
+
+  const foot = el('div', 'll-prev-foot');
+  const go = amBtn('am-btn dark', 'この内容で取り込む（今のリストを置き換え）', async () => {
+    go.disabled = true; go.textContent = '取り込み中…';
+    try {
+      const res = await sb.rpc('denki_longlead_replace', { p_rows: rows, p_file: file });
+      if (res.error) throw res.error;
+      await loadLonglead();
+      llPreview = null;
+      renderLongleadImport(body);
+      body.appendChild(el('div', 'll-ok', `✓ ${res.data}件を取り込みました`));
+      renderSheet();
+    } catch (e) {
+      go.disabled = false; go.textContent = 'この内容で取り込む（今のリストを置き換え）';
+      alert(`取り込めませんでした。\n${e.message || e}\n\nログインが切れている場合は、ページを再読み込みしてください。`);
+    }
+  });
+  foot.appendChild(go);
+  foot.appendChild(amBtn('am-btn', 'やめる', () => { llPreview = null; renderLongleadImport(body); }));
+  box.appendChild(foot);
+  return box;
+}
+
+// ─── Excel の読み取り（ライブラリを使わず、ブラウザの機能だけで xlsx を開く） ───
+// 見出しの行（「工事番号」と「品名」がある行）を探し、見出しの名前で列を決める（列の並びが変わっても読める）
+const LL_HEADERS = {
+  'NO.': 'row_no', 'NO': 'row_no', '分類': 'category', '工事番号': 'project_number', '客先名': 'customer_name',
+  '機械': 'machine', 'ユニット': 'unit', '通番': 'serial_no', '品名': 'item_name', '寸法・型式': 'model',
+  'コメント': 'comment', '数量': 'quantity', '発注先': 'supplier', '納期': 'due', '状況・対応': 'status_note',
+};
+
+async function readLongleadXlsx(buf) {
+  const zip = await unzipEntries(buf);
+  const xml = async name => {
+    const f = zip.get(name.replace(/^\//, ''));
+    if (!f) return null;
+    return new DOMParser().parseFromString(new TextDecoder().decode(await f()), 'application/xml');
+  };
+  const tags = (node, name) => [...node.getElementsByTagNameNS('*', name)];
+  // 共有文字列（ふりがな rPh は除く）
+  const shared = [];
+  const ss = await xml('xl/sharedStrings.xml');
+  if (ss) tags(ss, 'si').forEach(si => {
+    let t = '';
+    [...si.children].forEach(c => {
+      if (c.localName === 't') t += c.textContent;
+      else if (c.localName === 'r') tags(c, 't').forEach(x => { t += x.textContent; });
+    });
+    shared.push(t);
+  });
+  // シート：名前に「長納期」があるもの、無ければ最初のシート
+  const wb = await xml('xl/workbook.xml');
+  const rels = await xml('xl/_rels/workbook.xml.rels');
+  if (!wb || !rels) throw new Error('xlsx の形式ではありません');
+  const sheets = tags(wb, 'sheet');
+  const sh = sheets.find(s => (s.getAttribute('name') || '').includes('長納期')) || sheets[0];
+  if (!sh) throw new Error('シートがありません');
+  const rid = [...sh.attributes].find(a => a.localName === 'id' && a.name !== 'sheetId')?.value;
+  const rel = tags(rels, 'Relationship').find(r => r.getAttribute('Id') === rid);
+  if (!rel) throw new Error('シートの場所がわかりません');
+  const target = rel.getAttribute('Target');
+  const doc = await xml(target.startsWith('/') ? target : 'xl/' + target);
+  if (!doc) throw new Error('シートを読めません');
+
+  // 行 → { 列番号: 値 }
+  const colIdx = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const grid = tags(doc, 'row').map(r => {
+    const cells = {};
+    tags(r, 'c').forEach(c => {
+      const t = c.getAttribute('t'), v = tags(c, 'v')[0];
+      let val;
+      if (t === 's') val = shared[Number(v?.textContent)] ?? '';
+      else if (t === 'inlineStr') val = tags(c, 't').map(x => x.textContent).join('');
+      else if (t === 'str' || t === 'e') val = v ? v.textContent : '';
+      else if (t === 'b') val = v ? v.textContent === '1' : '';
+      else val = v ? Number(v.textContent) : '';
+      if (val !== '' && val !== null) cells[colIdx(c.getAttribute('r'))] = val;
+    });
+    return cells;
+  });
+
+  const hi = grid.findIndex(r => Object.values(r).some(v => llNorm(v) === '工事番号') && Object.values(r).some(v => llNorm(v) === '品名'));
+  if (hi < 0) throw new Error('見出しの行（「工事番号」「品名」）が見つかりません');
+  const cols = {};
+  Object.entries(grid[hi]).forEach(([i, v]) => { const k = LL_HEADERS[llNorm(v)]; if (k && cols[k] === undefined) cols[k] = Number(i); });
+  ['project_number', 'machine', 'item_name', 'due', 'category'].forEach(k => { if (cols[k] === undefined) throw new Error(`「${Object.keys(LL_HEADERS).find(h => LL_HEADERS[h] === k)}」の列がありません`); });
+
+  const str = v => v === undefined || v === null ? '' : typeof v === 'number' ? String(v) : String(v).trim();
+  return grid.slice(hi + 1).map(r => {
+    const get = k => cols[k] === undefined ? undefined : r[cols[k]];
+    const due = parseLongleadDue(get('due'));
+    const row = {
+      row_no: Number.isFinite(Number(get('row_no'))) && str(get('row_no')) ? Math.trunc(Number(get('row_no'))) : null,
+      category: str(get('category')), project_number: str(get('project_number')), customer_name: str(get('customer_name')),
+      machine: str(get('machine')), unit: str(get('unit')), serial_no: str(get('serial_no')), item_name: str(get('item_name')),
+      model: str(get('model')), comment: str(get('comment')), quantity: str(get('quantity')), supplier: str(get('supplier')),
+      due_text: due.text, due_date: due.date, status_note: str(get('status_note')),
+    };
+    Object.keys(row).forEach(k => { if (row[k] === '') row[k] = null; });
+    return row;
+  }).filter(r => r.item_name || r.model); // 分類だけの空行（検討中の枠など）は取り込まない
+}
+
+// 納期：Excel の日付（数字）か、「2026/12/7」「2026/12/下旬」のような文字。読めなければ date は null
+function parseLongleadDue(v) {
+  if (v === undefined || v === null || v === '') return { text: null, date: null };
+  if (typeof v === 'number') {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+    const ds = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    return { text: `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`, date: ds };
+  }
+  const text = String(v).trim();
+  const m = text.normalize('NFKC').match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*(?:[\/\-.月]\s*(\d{1,2}|初旬|上旬|中旬|下旬|初|上|中|下|末)?)?/);
+  if (!m) return { text, date: null };
+  const y = Number(m[1]), mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return { text, date: null };
+  const last = new Date(y, mo, 0).getDate();
+  const w = m[3];
+  let d;
+  if (!w) d = last;                                   // 「2026/12」だけなら月末
+  else if (/^\d+$/.test(w)) d = Math.min(Number(w), last);
+  else if (/初|上/.test(w)) d = 10;
+  else if (/中/.test(w)) d = 20;
+  else d = last;                                      // 下旬・末
+  return { text, date: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
+}
+
+// zip の中身を取り出す（xlsx は zip）。返すのは ファイル名 → 中身を読む関数
+async function unzipEntries(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('xlsx の形式ではありません（zip として読めません）');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = new Map();
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('xlsx の中身が壊れています');
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), cmtLen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen));
+    out.set(name, async () => {
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+      const data = u8.subarray(start, start + size);
+      if (method === 0) return data;
+      if (method !== 8) throw new Error('対応していない圧縮方式です');
+      return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    });
+    p += 46 + nameLen + extraLen + cmtLen;
+  }
+  return out;
+}

@@ -97,6 +97,7 @@ async function loadData() {
     sb.from('denki_meetings').select('*').eq('meeting_date', today).maybeSingle(),
     sb.from('denki_history').select('*').eq('meeting_date', today),
     sb.from('denki_schedule_rules').select('rule_key, weeks'),
+    loadLonglead(), // 長納期品リスト（読めなくても表は出す。longlead.js）
   ]);
   // 標準日程の決まりは SQL を実行するまで無いので、読めなければ最初の決まりを使う
   schedRulesReady = !ruleRes.error;
