@@ -183,3 +183,9 @@ select.ll-cellinput { padding: 0 2px; }
 .ll-foldhead:hover { background: #f3f6fa; }
 .ll-caret { width: 14px; font-size: 12px; color: #5b636c; }
 .ll-fold .ll-group { padding-left: 22px; }
+
+/* フィルターボタンを小さく、見出しの余白を詰める 2026-12-04 */
+.ll-fbtn { width: 18px; height: 18px; margin-left: 3px; font-size: 9px; line-height: 16px; border-radius: 3px; }
+.ll-fbtn.filtered { box-shadow: 0 0 0 1.5px #e6a817; }
+.ll-table th { padding: 6px 2px 6px 5px; }
+.ll-table td { padding: 6px 5px; }
