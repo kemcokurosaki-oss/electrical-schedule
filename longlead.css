@@ -189,3 +189,4 @@ select.ll-cellinput { padding: 0 2px; }
 .ll-fbtn.filtered { box-shadow: 0 0 0 1.5px #e6a817; }
 .ll-table th { padding: 6px 2px 6px 5px; }
 .ll-table td { padding: 6px 5px; }
+.ll-fbtn.filtered { box-shadow: none; } /* 絞り込み中のオレンジの枠はなし（紺の塗りだけ） */
