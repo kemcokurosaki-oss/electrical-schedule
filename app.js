@@ -32,13 +32,7 @@ document.getElementById('tab-longlead').addEventListener('click', () => showView
 document.getElementById('nav-logo').addEventListener('click', () => location.reload());
 
 // ─── 上のバーの工事番号 ─────────────────────────────
-// 押すとその工番だけを表示。「すべて」で全部に戻る。遅れ・日付なしがある工番には赤い点
-function pnHasProblem(pn) {
-  return currentProjects.some(p => p.project_number === pn && PROCESSES.some(pr => {
-    const r = recOf(pn, p.machine, pr.no);
-    return dueOf(r) === 'late' || isMissingDate(r);
-  }));
-}
+// 押すとその工番だけを表示。「すべて」で全部に戻る
 function renderNavProjects() {
   const box = document.getElementById('nav-projects');
   if (!box) return;
@@ -58,13 +52,11 @@ function renderNavProjects() {
     const pn = p.project_number;
     if (seen.has(pn)) return;
     seen.add(pn);
-    const bad = pnHasProblem(pn);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'v3-pn' + (pn === sheetPn && currentView === 'sheet' ? ' active' : '');
-    b.title = `${pn} ${p.customer_name || ''}${bad ? '\n遅れ・日付なしの項目があります' : ''}`;
+    b.title = `${pn} ${p.customer_name || ''}`;
     b.textContent = pn;
-    if (bad) { const i = document.createElement('i'); i.className = 'late'; b.appendChild(i); }
     b.addEventListener('click', () => pick(sheetPn === pn ? null : pn));
     box.appendChild(b);
   });

@@ -21,7 +21,6 @@ body.v2 #app-bar.v3-top { background: #2f3a4a; min-height: 56px; padding: 0 20px
   font-family: inherit; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .v3-pn:hover { color: #fff; }
 .v3-pn.active { background: #fff; color: #2f3a4a; }
-.v3-pn .late { width: 7px; height: 7px; border-radius: 50%; background: #e0605a; }
 .v3-right { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 /* 会議のボタン（注意と同じ淡い黄色） */
 .v3-top .v2-meeting { gap: 8px; }
