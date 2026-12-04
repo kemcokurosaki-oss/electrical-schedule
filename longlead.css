@@ -167,3 +167,11 @@ button.ll-chip.on { opacity: 1; border-color: currentColor; }
 .ll-table td.ll-editing { padding: 0; box-shadow: inset 0 0 0 2px #2f6fde; background: #fff !important; }
 .ll-cellinput { width: 100%; height: 30px; box-sizing: border-box; padding: 0 6px; border: none; outline: none; background: transparent; font-size: 13px; font-family: inherit; }
 select.ll-cellinput { padding: 0 2px; }
+
+/* 一覧：文字はすべて左寄せ／▼を大きく／選んでいるマス／列の表示 2026-12-04 */
+.ll-table td.num, .ll-table td, .ll-table th { text-align: left; }
+.ll-fbtn { width: 24px; height: 24px; font-size: 13px; line-height: 22px; margin-left: 6px; }
+.ll-fbtn.filtered { box-shadow: 0 0 0 2px #e6a817; }
+.ll-table td.ll-sel { box-shadow: inset 0 0 0 2px #2f6fde; }
+.ll-ftitle { font-size: 13px; padding: 2px 4px 4px; }
+.ll-table.can-edit td[data-key]:not([data-key="row_no"]) { cursor: cell; user-select: none; }

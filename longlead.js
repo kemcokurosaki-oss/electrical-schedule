@@ -653,7 +653,8 @@ const LL_COLS = [
 ];
 let llExcl = null;          // 列キー → 外した値の Set
 let llSort = null;          // { key, dir: 1 | -1 }（null は 工番→機械→No. の順）
-let llQuery = '';
+let llHidden = new Set();   // 隠している列のキー
+let llQuery = '';          // 一覧の文字検索（今は使わない。絞り込みは見出しの ▼ だけ）
 let llPop = null;           // 開いているフィルターの小窓
 
 function llDefaultExcl() {
@@ -667,15 +668,17 @@ function llLoadState() {
     const s = JSON.parse(localStorage.getItem('denki_ll_filter') || 'null');
     if (s && s.excl) { llExcl = {}; Object.entries(s.excl).forEach(([k, v]) => { llExcl[k] = new Set(v); }); }
     if (s && s.sort) llSort = s.sort;
+    if (s && Array.isArray(s.hidden)) llHidden = new Set(s.hidden.filter(k => LL_COLS.some(c => c.key === k)));
   } catch (_) { /* 覚えていなければ最初の状態 */ }
 }
 function llSaveState() {
   try {
     const excl = {};
     Object.entries(llExcl).forEach(([k, v]) => { if (v.size) excl[k] = [...v]; });
-    localStorage.setItem('denki_ll_filter', JSON.stringify({ excl, sort: llSort }));
+    localStorage.setItem('denki_ll_filter', JSON.stringify({ excl, sort: llSort, hidden: [...llHidden] }));
   } catch (_) { /* 覚えなくても表示はする */ }
 }
+function llVisibleCols() { return LL_COLS.filter(c => !llHidden.has(c.key)); }
 
 // 1行ぶんの表示用の値（判定・紐づく列も）
 function llRowCtx(it) {
@@ -727,34 +730,27 @@ function llCompare(a, b) {
 function renderLongleadList() {
   const box = document.getElementById('view-longlead');
   if (!box) return;
-  const ae = document.activeElement;
-  if (ae && ae.classList && ae.classList.contains('ll-search') && box.contains(ae)) { llRenderTable(); return; } // 検索の入力中は表だけ描き直す
+  if (llEdit) return; // 入力中は描き直さない（自動の読み直しなど）
   llClosePop();
   box.innerHTML = '';
   if (!longleadReady) { box.appendChild(el('div', 'no-data', '長納期品の表がまだありません（管理者が SQL を実行すると使えます）')); return; }
   llLoadState();
 
   const bar = el('div', 'll-bar');
-  const q = el('input', 'll-input ll-search'); q.type = 'search'; q.placeholder = '品名・型式・発注先などで検索'; q.value = llQuery;
-  q.addEventListener('input', () => { llQuery = q.value; llRenderTable(); });
-  bar.appendChild(q);
-  const clear = el('button', 'll-clear', 'フィルターをクリア');
-  clear.type = 'button'; clear.id = 'll-clear';
-  clear.title = 'すべての列の絞り込みを外し、納品済み・キャンセルも含めて全部を表示します';
-  clear.addEventListener('click', () => { llExcl = {}; llQuery = ''; q.value = ''; llSaveState(); llRenderTable(); });
-  bar.appendChild(clear);
-  const reset = el('button', 'll-clear', '最初の表示に戻す');
-  reset.type = 'button';
-  reset.title = '納品済み・キャンセルだけを外した状態に戻します（並べ替えも元に戻します）';
-  reset.addEventListener('click', () => { llExcl = llDefaultExcl(); llSort = null; llQuery = ''; q.value = ''; llSaveState(); llRenderTable(); });
-  bar.appendChild(reset);
   const cnt = el('span', 'll-count'); cnt.id = 'll-count';
   bar.appendChild(cnt);
+  const colsBtn = el('button', 'll-clear', '列の表示 ▾');
+  colsBtn.type = 'button'; colsBtn.id = 'll-colsbtn';
+  colsBtn.title = '表示する列を選びます';
+  colsBtn.addEventListener('click', e => { e.stopPropagation(); llOpenColsPop(colsBtn); });
+  bar.appendChild(colsBtn);
   if (canEditLL) bar.appendChild(llAddBtn(null));
   box.appendChild(bar);
 
   const last = llLastImport();
-  box.appendChild(el('div', 'll-info', (canEditLL ? 'セルを押すとその場で編集（Tab：右へ・Enter：下へ・Esc：取り消し）。No. を押すと全項目のフォーム。' : '見るだけの権限です。')
+  box.appendChild(el('div', 'll-info', (canEditLL
+    ? 'セルを押して選び、ダブルクリック（または F2）で入力。矢印キー・Tab・Enter で移動、Esc で取り消し。No. を押すと全項目のフォーム。'
+    : '見るだけの権限です。')
     + '見出しの ▼ で並べ替え・絞り込み。判定は、電気工程表の同じ機械の盤組開始日・試運転開始日と納期を比べています。'
     + (last ? `　最後の Excel 取り込み：${fmtImported(last.imported_at)}` : '')));
   const wrap = el('div', 'll-tablewrap'); wrap.id = 'll-tablewrap';
@@ -763,27 +759,63 @@ function renderLongleadList() {
   llRenderTable();
 }
 
+// 列の表示・非表示の小窓
+function llOpenColsPop(btn) {
+  if (llPop && llPop.dataset.key === '__cols') { llClosePop(); return; }
+  llClosePop();
+  const pop = el('div', 'll-fpop');
+  pop.dataset.key = '__cols';
+  pop.addEventListener('click', e => e.stopPropagation());
+  llPop = pop;
+  pop.appendChild(el('b', 'll-ftitle', '表示する列'));
+  const list = el('div', 'll-flist');
+  LL_COLS.forEach(c => {
+    const row = el('label', 'll-fitem');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = !llHidden.has(c.key);
+    cb.disabled = c.key === 'item_name'; // 品名はいつも出す
+    cb.addEventListener('change', () => { cb.checked ? llHidden.delete(c.key) : llHidden.add(c.key); llSaveState(); llRenderTable(); });
+    row.appendChild(cb); row.appendChild(el('span', 'll-fval', c.label));
+    list.appendChild(row);
+  });
+  pop.appendChild(list);
+  const foot = el('div', 'll-ffoot');
+  foot.appendChild(el('span', 'll-grow'));
+  const all = el('button', 'am-btn sm', 'すべて表示'); all.type = 'button';
+  all.addEventListener('click', () => { llHidden.clear(); llSaveState(); llClosePop(); llRenderTable(); });
+  foot.appendChild(all);
+  pop.appendChild(foot);
+  llPlacePop(pop, btn);
+}
+function llPlacePop(pop, btn) {
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+  pop.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - h - 8))}px`;
+}
+
 function llRenderTable() {
   const wrap = document.getElementById('ll-tablewrap');
   if (!wrap) return;
   llLoadState();
   llEdit = null;
+  const cols = llVisibleCols();
   const rows = llFilteredCtx(null).sort(llCompare);
   const cnt = document.getElementById('ll-count');
   if (cnt) cnt.textContent = `${rows.length}件／全${longleadItems.length}件`;
-  const clear = document.getElementById('ll-clear');
-  if (clear) clear.disabled = !llQuery && !Object.values(llExcl).some(s => s.size);
+  const cb = document.getElementById('ll-colsbtn');
+  if (cb) cb.textContent = llHidden.size ? `列の表示（${llHidden.size}列を非表示）▾` : '列の表示 ▾';
 
   const t = el('table', 'll-table' + (canEditLL ? ' can-edit' : ''));
   const thead = el('thead'), hr = el('tr');
-  LL_COLS.forEach(c => {
+  cols.forEach(c => {
     const th = el('th', c.wide ? 'wide' : '');
-    const on = (llExcl[c.key] && llExcl[c.key].size) || (llSort && llSort.key === c.key);
+    const filtered = llExcl[c.key] && llExcl[c.key].size, sorted = llSort && llSort.key === c.key;
     th.appendChild(el('span', '', c.label));
-    const b = el('button', 'll-fbtn' + (on ? ' on' : ''), llSort && llSort.key === c.key ? (llSort.dir > 0 ? '▲' : '▼') : '▾');
+    const b = el('button', 'll-fbtn' + (filtered || sorted ? ' on' : ''), sorted ? (llSort.dir > 0 ? '▲' : '▼') : '▼');
     b.type = 'button';
-    b.title = `${c.label}で並べ替え・絞り込み` + (llExcl[c.key] && llExcl[c.key].size ? '（絞り込み中）' : '');
-    if (llExcl[c.key] && llExcl[c.key].size) b.textContent = '⏷';
+    b.title = `${c.label}で並べ替え・絞り込み` + (filtered ? '（絞り込み中）' : '');
+    if (filtered) b.classList.add('filtered');
     b.addEventListener('click', e => { e.stopPropagation(); llOpenPop(c, b); });
     th.appendChild(b);
     hr.appendChild(th);
@@ -794,28 +826,37 @@ function llRenderTable() {
   const tb = el('tbody');
   rows.forEach(ctx => tb.appendChild(llBuildRow(ctx)));
   t.appendChild(tb);
-  // セルを押すとその場で編集（No. を押すと全項目のフォーム）
-  if (canEditLL) t.addEventListener('mousedown', e => {
-    const td = e.target.closest('td');
-    if (!td || !td.dataset.key || td.classList.contains('ll-editing')) return;
-    const tr = td.closest('tr');
-    if (td.dataset.key === 'row_no') { e.preventDefault(); llFinishEdit(true).then(() => { const it = llItemById(tr.dataset.id); if (it) llOpenEditor(it); }); return; }
-    if (!LL_EDIT_KEYS.includes(td.dataset.key)) return;
-    e.preventDefault();
-    llStartEdit(tr.dataset.id, td.dataset.key);
-  });
+  if (canEditLL) {
+    // 押す：選ぶ（No. はフォームを開く）／ダブルクリック：入力
+    t.addEventListener('mousedown', e => {
+      const td = e.target.closest('td');
+      if (!td || !td.dataset.key || td.classList.contains('ll-editing')) return;
+      const id = td.closest('tr').dataset.id;
+      if (td.dataset.key === 'row_no') { e.preventDefault(); llFinishEdit(true).then(() => { const it = llItemById(id); if (it) llOpenEditor(it); }); return; }
+      e.preventDefault();
+      if (llEdit) llFinishEdit(true);
+      llSelect(id, td.dataset.key);
+    });
+    t.addEventListener('dblclick', e => {
+      const td = e.target.closest('td');
+      if (!td || !td.dataset.key || td.classList.contains('ll-editing')) return;
+      llStartEdit(td.closest('tr').dataset.id, td.dataset.key);
+    });
+  }
   const scroll = { l: wrap.scrollLeft, t: wrap.scrollTop };
   wrap.innerHTML = '';
   wrap.appendChild(t);
   if (!rows.length) wrap.appendChild(el('div', 'dt-muted ll-empty', '条件に合う長納期品はありません'));
   wrap.scrollLeft = scroll.l; wrap.scrollTop = scroll.t;
+  if (llSel && !llCellTd(llSel.id, llSel.key)) llSel = null;
+  llMarkSel();
 }
 
 function llBuildRow(ctx) {
   const it = ctx.it;
   const tr = el('tr', [ctx.j ? `j-${ctx.j}` : '', ctx.closed ? 'closed' : ''].filter(Boolean).join(' '));
   tr.dataset.id = it.id;
-  LL_COLS.forEach(c => {
+  llVisibleCols().forEach(c => {
     const v = c.key === 'judge' ? ctx.judge : it[c.key];
     const td = el('td', (c.cls || '') + (c.wide ? ' wide' : ''), c.chip ? '' : v === null || v === undefined ? '' : String(v));
     td.dataset.key = c.key;
@@ -832,20 +873,36 @@ function llBuildRow(ctx) {
   return tr;
 }
 
-// ─── その場で編集（Excel のように Tab・Enter で移動） ─────────
-// Tab：右へ（行の端は次の行の最初）／Shift+Tab：左へ／Enter：下へ／Shift+Enter：上へ／Esc：取り消し／ほかを押す：確定
-// 1マス確定するごとに保存する（並び順は、並べ替え・絞り込みをし直すまで変えない）
+// ─── セルの選択と入力（Excel に近い操作） ───────────────────
+// 選んでいるとき：矢印キー・Tab（Shift+Tab）・Enter（Shift+Enter）で移動、F2 かダブルクリックで入力、文字を打つと上書きで入力、Esc で選択を外す
+// 入力中：Tab・Enter で確定して次のマスを選ぶ、Esc で取り消し、ほかを押すと確定。1マス確定するごとに保存する
+// 並び順は、並べ替え・絞り込みをし直すまで変えない
 const LL_EDIT_KEYS = LL_COLS.map(c => c.key).filter(k => k !== 'row_no' && k !== 'judge');
 let llEdit = null;              // { id, key, input, td, done }
+let llSel = null;               // { id, key } 選んでいるマス
 let llSaveChain = Promise.resolve();
 
 function llItemById(id) { return longleadItems.find(x => String(x.id) === String(id)); }
 function llCellTd(id, key) { return document.querySelector(`#ll-tablewrap tr[data-id="${id}"] td[data-key="${key}"]`); }
+function llMarkSel() {
+  document.querySelectorAll('#ll-tablewrap td.ll-sel').forEach(x => x.classList.remove('ll-sel'));
+  if (!llSel) return;
+  const td = llCellTd(llSel.id, llSel.key);
+  if (td) td.classList.add('ll-sel');
+}
+function llSelect(id, key) {
+  llSel = { id: String(id), key };
+  llMarkSel();
+  const td = llCellTd(id, key);
+  if (td) td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
-function llStartEdit(id, key) {
-  if (llEdit) { llFinishEdit(true).then(() => llStartEdit(id, key)); return; }
+function llStartEdit(id, key, firstChar) {
+  if (llEdit) { llFinishEdit(true).then(() => llStartEdit(id, key, firstChar)); return; }
+  if (!LL_EDIT_KEYS.includes(key)) { llSelect(id, key); return; } // No.・判定は入力できない
   const it = llItemById(id), td = llCellTd(id, key);
   if (!it || !td) return;
+  llSelect(id, key);
   let input;
   if (key === 'category') {
     input = el('select', 'll-cellinput');
@@ -862,8 +919,7 @@ function llStartEdit(id, key) {
       customer_name: () => longleadItems.map(x => x.customer_name),
     };
     if (lists[key]) {
-      const dl = llDatalist('ll-dl-cell', lists[key]());
-      td.appendChild(dl);
+      td.appendChild(llDatalist('ll-dl-cell', lists[key]()));
       input.setAttribute('list', 'll-dl-cell');
     }
     if (key === 'due_text') input.placeholder = '例 2027/1/20、1/下旬';
@@ -875,19 +931,20 @@ function llStartEdit(id, key) {
   [...td.childNodes].forEach(n => { if (n.tagName !== 'DATALIST') n.remove(); });
   td.title = '';
   td.appendChild(input);
-  llEdit = { id, key, input, td, done: false };
+  llEdit = { id: String(id), key, input, td, done: false };
   input.focus();
-  if (input.select) input.select();
+  if (firstChar !== undefined && input.tagName === 'INPUT') { input.value = firstChar; input.setSelectionRange(firstChar.length, firstChar.length); }
+  else if (input.tagName === 'INPUT') input.setSelectionRange(input.value.length, input.value.length); // ダブルクリック・F2 は末尾から
   input.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229) return; // 日本語の変換中の Enter は確定に使わない
     if (e.key === 'Tab') { e.preventDefault(); llFinishEdit(true, { col: e.shiftKey ? -1 : 1 }); }
     else if (e.key === 'Enter') { e.preventDefault(); llFinishEdit(true, { row: e.shiftKey ? -1 : 1 }); }
-    else if (e.key === 'Escape') { e.preventDefault(); llFinishEdit(false); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); llFinishEdit(false); }
   });
   input.addEventListener('blur', () => { if (llEdit && llEdit.input === input) llFinishEdit(true); });
 }
 
-// 編集を終える。save=false は取り消し。move があれば次のマスへ
+// 入力を終える。save=false は取り消し。move があれば次のマスを選ぶ
 async function llFinishEdit(save, move) {
   const ed = llEdit;
   if (!ed || ed.done) return;
@@ -913,25 +970,46 @@ async function llFinishEdit(save, move) {
   const tr = ed.td.closest('tr');
   if (tr) tr.replaceWith(llBuildRow(llRowCtx(it)));
   if (changed) llQueueSave(it, patch, old, ed.key);
-  if (move) llMoveFrom(ed.id, ed.key, move);
+  llMarkSel();
+  if (move) llMoveSel(move);
 }
 
-function llMoveFrom(id, key, move) {
+// 選んでいるマスを動かす（隠している列は飛ばす。Tab は行の端で次の行へ）
+function llMoveSel(move) {
+  if (!llSel) return;
   const trs = [...document.querySelectorAll('#ll-tablewrap tbody tr')];
-  let r = trs.findIndex(x => x.dataset.id === String(id));
-  let c = LL_EDIT_KEYS.indexOf(key);
+  const keys = llVisibleCols().map(c => c.key);
+  let r = trs.findIndex(x => x.dataset.id === llSel.id);
+  let c = keys.indexOf(llSel.key);
   if (r < 0 || c < 0) return;
   if (move.col) {
     c += move.col;
-    if (c >= LL_EDIT_KEYS.length) { c = 0; r++; }
-    if (c < 0) { c = LL_EDIT_KEYS.length - 1; r--; }
+    if (move.wrap && c >= keys.length) { c = 0; r++; }
+    if (move.wrap && c < 0) { c = keys.length - 1; r--; }
+    c = Math.max(0, Math.min(keys.length - 1, c));
   }
   if (move.row) r += move.row;
   if (r < 0 || r >= trs.length) return;
-  const td = llCellTd(trs[r].dataset.id, LL_EDIT_KEYS[c]);
-  if (td) td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  llStartEdit(trs[r].dataset.id, LL_EDIT_KEYS[c]);
+  llSelect(trs[r].dataset.id, keys[c]);
 }
+
+// 選んでいるときのキー操作（入力中・フォームや小窓を開いているときは使わない）
+document.addEventListener('keydown', e => {
+  if (currentView !== 'longlead' || !canEditLL || !llSel || llEdit) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const m = document.getElementById('ll-modal');
+  if ((m && !m.hidden) || llPop || !document.getElementById('admin-modal').hidden) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const moves = { ArrowRight: { col: 1 }, ArrowLeft: { col: -1 }, ArrowDown: { row: 1 }, ArrowUp: { row: -1 } };
+  if (moves[e.key]) { e.preventDefault(); llMoveSel(moves[e.key]); return; }
+  if (e.key === 'Tab') { e.preventDefault(); llMoveSel({ col: e.shiftKey ? -1 : 1, wrap: true }); return; }
+  if (e.key === 'Enter') { e.preventDefault(); llMoveSel({ row: e.shiftKey ? -1 : 1 }); return; }
+  if (e.key === 'F2') { e.preventDefault(); llStartEdit(llSel.id, llSel.key); return; }
+  if (e.key === 'Escape') { llSel = null; llMarkSel(); return; }
+  // 文字を打つと上書きで入力を始める（日本語入力中は Process になるので、ダブルクリック・F2 を使う）
+  if (e.key.length === 1 && LL_EDIT_KEYS.includes(llSel.key) && llSel.key !== 'category') { e.preventDefault(); llStartEdit(llSel.id, llSel.key, e.key); }
+});
 
 // 保存は1つずつ順番に（同じ行を続けて直しても、前の保存の後の updated_at で上書き確認ができる）
 function llQueueSave(it, patch, old, key) {
@@ -987,6 +1065,11 @@ function llOpenPop(c, btn) {
     const s = el('button', 'll-fsort', '並べ替えを外す'); s.type = 'button';
     s.addEventListener('click', () => { llSort = null; llSaveState(); llClosePop(); llRenderTable(); });
     pop.appendChild(s);
+  }
+  if (c.key !== 'item_name') {
+    const h = el('button', 'll-fsort', 'この列を隠す'); h.type = 'button';
+    h.addEventListener('click', () => { llHidden.add(c.key); llSaveState(); llClosePop(); llRenderTable(); });
+    pop.appendChild(h);
   }
   pop.appendChild(el('div', 'll-fsep'));
 
