@@ -117,3 +117,30 @@ button.ll-chip.on { opacity: 1; border-color: currentColor; }
 .ll-edx:hover { background: #f5d5d3; color: #962d2a; }
 .ll-edadd { display: flex; gap: 8px; align-items: center; }
 .ll-edadd .ll-input { min-width: 260px; }
+
+/* 一覧のオートフィルター（2026-12-04） */
+.ll-clear { height: 34px; padding: 0 12px; border: 1px solid #c9ced4; border-radius: 6px; background: #fff; color: #2a2f35; font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.ll-clear:hover { background: #eef1f5; }
+.ll-clear:disabled { opacity: .4; cursor: default; }
+.ll-table th { padding: 6px 4px 6px 8px; }
+.ll-table th > span { vertical-align: middle; }
+.ll-fbtn { margin-left: 4px; width: 20px; height: 20px; padding: 0; border: 1px solid #c9ced4; border-radius: 4px; background: #fff; color: #5b636c; font-size: 11px; line-height: 1; cursor: pointer; vertical-align: middle; }
+.ll-fbtn:hover { background: #e3e8ef; }
+.ll-fbtn.on { background: #4a5a72; border-color: #4a5a72; color: #fff; }
+.ll-table td.ll-cmtcell { min-width: 160px; font-size: 12px; color: #5b636c; white-space: pre-wrap; }
+.ll-table td.ll-j.late { color: #962d2a; font-weight: 700; }
+.ll-table td.ll-j.soon { color: #6e4c00; font-weight: 700; }
+.ll-empty { padding: 16px; }
+.ll-fpop { position: fixed; z-index: 120; width: 280px; padding: 8px; background: #fff; border: 1px solid #b7bec8; border-radius: 8px; box-shadow: 0 8px 24px rgba(31,37,44,.2); display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; font-size: 13px; }
+.ll-fsort { height: 30px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; text-align: left; font-size: 13px; font-family: inherit; color: #2a2f35; cursor: pointer; }
+.ll-fsort:hover { background: #eef1f5; }
+.ll-fsort.on { font-weight: 700; background: #f1f4f8; }
+.ll-fsep { height: 1px; margin: 4px 0; background: #e3e6ea; }
+.ll-fsearch { width: 100%; height: 30px; }
+.ll-flist { max-height: 260px; overflow-y: auto; border: 1px solid #e3e6ea; border-radius: 5px; padding: 4px 0; }
+.ll-fitem { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: pointer; }
+.ll-fitem:hover { background: #f3f6fa; }
+.ll-fitem.all { border-bottom: 1px solid #eef0f2; margin-bottom: 2px; font-weight: 700; }
+.ll-fval { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-fitem em { font-style: normal; font-size: 11px; color: #9aa1a9; }
+.ll-ffoot { display: flex; align-items: center; gap: 6px; margin-top: 4px; }

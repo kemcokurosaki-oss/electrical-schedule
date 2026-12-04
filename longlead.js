@@ -630,62 +630,131 @@ async function llWrite(fn, modal) {
   renderAll();
 }
 
-// ─── 一覧画面（上のタブ「長納期品」） ─────────────────
-const llFilter = { pn: '', cats: new Set(['3', '2', '1', '0', '']), q: '', showClosed: false };
-try { llFilter.pn = localStorage.getItem('denki_ll_pn') || ''; } catch (_) { /* 覚えていなければ全部 */ }
+// ─── 一覧画面（上のタブ「長納期品」）：Excel のオートフィルターに近い形 ───────────
+// 列の見出しの ▼ で、並べ替え（昇順・降順）と値のチェックによる絞り込み。選べる値は、ほかの列で絞り込んだ後の値だけ。
+// 絞り込みは「外した値」で持つ（後から増えた値は表示される）。最初は分類の 納品済み・キャンセル を外す
+const LL_BLANK = '(空白)';
+const LL_COLS = [
+  { key: 'row_no', label: 'No.', cls: 'num', num: true },
+  { key: 'category', label: '分類', chip: true, sort: it => llCatIdx(llCatKey(it.category)) },
+  { key: 'project_number', label: '工事番号' },
+  { key: 'customer_name', label: '客先名', cls: 'nowrap' },
+  { key: 'machine', label: '機械', machine: true },
+  { key: 'unit', label: 'ユニット' },
+  { key: 'serial_no', label: '通番', cls: 'num', num: true },
+  { key: 'item_name', label: '品名', cls: 'll-strong' },
+  { key: 'model', label: '寸法・型式', cls: 'll-model' },
+  { key: 'comment', label: 'コメント', cls: 'll-cmtcell' },
+  { key: 'quantity', label: '数量', cls: 'num', num: true },
+  { key: 'supplier', label: '発注先', cls: 'nowrap' },
+  { key: 'due_text', label: '納期', cls: 'nowrap', sort: it => it.due_date || it.due_text || null },
+  { key: 'judge', label: '判定', cls: 'll-j' },
+  { key: 'status_note', label: '状況・対応', cls: 'll-notecell' },
+];
+let llExcl = null;          // 列キー → 外した値の Set
+let llSort = null;          // { key, dir: 1 | -1 }（null は 工番→機械→No. の順）
+let llQuery = '';
+let llPop = null;           // 開いているフィルターの小窓
+
+function llDefaultExcl() {
+  const cats = [...new Set([...LL_CATEGORIES, ...longleadItems.map(x => x.category).filter(Boolean)])];
+  return { category: new Set(cats.filter(c => LL_CLOSED_CATS.includes(llCatKey(c)))) };
+}
+function llLoadState() {
+  if (llExcl) return;
+  llExcl = llDefaultExcl();
+  try {
+    const s = JSON.parse(localStorage.getItem('denki_ll_filter') || 'null');
+    if (s && s.excl) { llExcl = {}; Object.entries(s.excl).forEach(([k, v]) => { llExcl[k] = new Set(v); }); }
+    if (s && s.sort) llSort = s.sort;
+  } catch (_) { /* 覚えていなければ最初の状態 */ }
+}
+function llSaveState() {
+  try {
+    const excl = {};
+    Object.entries(llExcl).forEach(([k, v]) => { if (v.size) excl[k] = [...v]; });
+    localStorage.setItem('denki_ll_filter', JSON.stringify({ excl, sort: llSort }));
+  } catch (_) { /* 覚えなくても表示はする */ }
+}
+
+// 1行ぶんの表示用の値（判定・紐づく列も）
+function llRowCtx(it) {
+  const col = llColsOf(it)[0];
+  const closed = LL_CLOSED_CATS.includes(llCatKey(it.category));
+  const j = col ? llJudge(it, col.project_number, col.machine) : '';
+  let judge = '';
+  if (j) judge = '⚠ ' + llJudgeText(j, col.project_number, col.machine);
+  else if (!col) judge = '未登録';
+  else if (!closed && it.due_date && !dateOf(recOf(col.project_number, col.machine, LL_BANKUMI_NO)) && !dateOf(recOf(col.project_number, col.machine, LL_TEST_NO))) judge = '（日程なし）';
+  return { it, col, j, closed, judge };
+}
+// フィルターで使う値（判定は「試運転に間に合わない」などの種類でまとめる）
+function llCellVal(ctx, key) {
+  if (key === 'judge') return ctx.j === 'test' ? '⚠ 試運転に間に合わない' : ctx.j === 'bankumi' ? '⚠ 盤組開始に間に合わない' : ctx.judge || LL_BLANK;
+  if (key === 'category') return ctx.it.category || LL_BLANK;
+  const v = ctx.it[key];
+  return v === null || v === undefined || v === '' ? LL_BLANK : String(v);
+}
+function llPassQuery(it) {
+  const q = llNorm(llQuery);
+  return !q || [it.item_name, it.model, it.supplier, it.status_note, it.comment, it.machine, it.customer_name].some(x => llNorm(x).includes(q));
+}
+// except の列の絞り込みだけ無視する（その列の小窓に出す値を決めるため）
+function llFilteredCtx(except) {
+  return longleadItems.map(llRowCtx).filter(c => llPassQuery(c.it)
+    && Object.entries(llExcl).every(([k, set]) => k === except || !set.size || !set.has(llCellVal(c, k))));
+}
+function llCompare(a, b) {
+  if (llSort) {
+    const def = LL_COLS.find(c => c.key === llSort.key);
+    const va = def.sort ? def.sort(a.it) : def.key === 'judge' ? a.judge : a.it[def.key];
+    const vb = def.sort ? def.sort(b.it) : def.key === 'judge' ? b.judge : b.it[def.key];
+    const ea = va === null || va === undefined || va === '', eb = vb === null || vb === undefined || vb === '';
+    if (ea !== eb) return ea ? 1 : -1; // 空白はいつも下
+    if (!ea) {
+      const r = def.num && !isNaN(Number(va)) && !isNaN(Number(vb)) ? Number(va) - Number(vb)
+        : typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ja', { numeric: true });
+      if (r) return r * llSort.dir;
+    }
+  }
+  return String(a.it.project_number).localeCompare(String(b.it.project_number)) || String(a.it.machine).localeCompare(String(b.it.machine)) || (a.it.row_no || 0) - (b.it.row_no || 0);
+}
 
 function renderLongleadList() {
   const box = document.getElementById('view-longlead');
   if (!box) return;
   const ae = document.activeElement;
   if (ae && ae.classList && ae.classList.contains('ll-search') && box.contains(ae)) { llRenderTable(); return; } // 検索の入力中は表だけ描き直す
+  llClosePop();
   box.innerHTML = '';
   if (!longleadReady) { box.appendChild(el('div', 'no-data', '長納期品の表がまだありません（管理者が SQL を実行すると使えます）')); return; }
+  llLoadState();
 
   const bar = el('div', 'll-bar');
-  const pnSel = el('select', 'll-input');
-  pnSel.appendChild(new Option('すべての工番', ''));
-  const pns = [...new Set(longleadItems.map(x => x.project_number).filter(Boolean))].sort();
-  if (llFilter.pn && !pns.includes(llFilter.pn)) llFilter.pn = '';
-  pns.forEach(pn => pnSel.appendChild(new Option(`${pn} ${customerOf[pn] || (longleadItems.find(x => x.project_number === pn) || {}).customer_name || ''}`, pn)));
-  pnSel.value = llFilter.pn;
-  pnSel.addEventListener('change', () => {
-    llFilter.pn = pnSel.value;
-    try { localStorage.setItem('denki_ll_pn', llFilter.pn); } catch (_) { /* 覚えなくても表示はする */ }
-    renderLongleadList();
-  });
-  bar.appendChild(pnSel);
-
-  const chips = el('div', 'll-chips');
-  ['3', '2', '1', '0'].forEach(k => {
-    const name = llCatName(LL_CATEGORIES.find(c => llCatKey(c) === k));
-    const c = el('button', `ll-chip cat-${k}` + (llFilter.cats.has(k) ? ' on' : ''), name);
-    c.type = 'button';
-    c.title = '押すと表示する・しないを切り替え';
-    c.addEventListener('click', () => { llFilter.cats.has(k) ? llFilter.cats.delete(k) : llFilter.cats.add(k); c.classList.toggle('on'); llRenderTable(); });
-    chips.appendChild(c);
-  });
-  bar.appendChild(chips);
-
-  const done = el('label', 'll-check');
-  const cb = el('input'); cb.type = 'checkbox'; cb.checked = llFilter.showClosed;
-  cb.addEventListener('change', () => { llFilter.showClosed = cb.checked; llRenderTable(); });
-  done.appendChild(cb); done.appendChild(document.createTextNode('納品済み・キャンセルも表示'));
-  bar.appendChild(done);
-
-  const q = el('input', 'll-input ll-search'); q.type = 'search'; q.placeholder = '品名・型式・発注先で検索'; q.value = llFilter.q;
-  q.addEventListener('input', () => { llFilter.q = q.value; llRenderTable(); });
+  const q = el('input', 'll-input ll-search'); q.type = 'search'; q.placeholder = '品名・型式・発注先などで検索'; q.value = llQuery;
+  q.addEventListener('input', () => { llQuery = q.value; llRenderTable(); });
   bar.appendChild(q);
+  const clear = el('button', 'll-clear', 'フィルターをクリア');
+  clear.type = 'button'; clear.id = 'll-clear';
+  clear.title = 'すべての列の絞り込みを外し、納品済み・キャンセルも含めて全部を表示します';
+  clear.addEventListener('click', () => { llExcl = {}; llQuery = ''; q.value = ''; llSaveState(); llRenderTable(); });
+  bar.appendChild(clear);
+  const reset = el('button', 'll-clear', '最初の表示に戻す');
+  reset.type = 'button';
+  reset.title = '納品済み・キャンセルだけを外した状態に戻します（並べ替えも元に戻します）';
+  reset.addEventListener('click', () => { llExcl = llDefaultExcl(); llSort = null; llQuery = ''; q.value = ''; llSaveState(); llRenderTable(); });
+  bar.appendChild(reset);
   const cnt = el('span', 'll-count'); cnt.id = 'll-count';
   bar.appendChild(cnt);
-  if (canEditLL) bar.appendChild(llAddBtn(llFilter.pn ? { project_number: llFilter.pn, customer_name: customerOf[llFilter.pn] || '' } : null));
+  if (canEditLL) bar.appendChild(llAddBtn(null));
   box.appendChild(bar);
 
   const last = llLastImport();
   box.appendChild(el('div', 'll-info', (canEditLL ? '行を押すと編集できます。' : '見るだけの権限です。')
-    + '判定は、電気工程表の同じ機械の盤組開始日・試運転開始日と納期を比べています。'
+    + '見出しの ▼ で並べ替え・絞り込み。判定は、電気工程表の同じ機械の盤組開始日・試運転開始日と納期を比べています。'
     + (last ? `　最後の Excel 取り込み：${fmtImported(last.imported_at)}` : '')));
   const wrap = el('div', 'll-tablewrap'); wrap.id = 'll-tablewrap';
+  wrap.addEventListener('scroll', llClosePop);
   box.appendChild(wrap);
   llRenderTable();
 }
@@ -693,48 +762,148 @@ function renderLongleadList() {
 function llRenderTable() {
   const wrap = document.getElementById('ll-tablewrap');
   if (!wrap) return;
-  const q = llNorm(llFilter.q);
-  const rows = longleadItems.filter(it => {
-    const k = llCatKey(it.category);
-    if (llFilter.pn && it.project_number !== llFilter.pn) return false;
-    if (LL_CLOSED_CATS.includes(k)) { if (!llFilter.showClosed) return false; }
-    else if (!llFilter.cats.has(k)) return false;
-    if (q && ![it.item_name, it.model, it.supplier, it.status_note, it.comment, it.machine].some(x => llNorm(x).includes(q))) return false;
-    return true;
-  }).sort((a, b) => String(a.project_number).localeCompare(String(b.project_number)) || String(a.machine).localeCompare(String(b.machine)) || (a.row_no || 0) - (b.row_no || 0));
+  llLoadState();
+  const rows = llFilteredCtx(null).sort(llCompare);
   const cnt = document.getElementById('ll-count');
-  if (cnt) cnt.textContent = `${rows.length}件`;
+  if (cnt) cnt.textContent = `${rows.length}件／全${longleadItems.length}件`;
+  const clear = document.getElementById('ll-clear');
+  if (clear) clear.disabled = !llQuery && !Object.values(llExcl).some(s => s.size);
 
   const t = el('table', 'll-table');
-  t.innerHTML = '<thead><tr><th>No.</th><th>分類</th><th>工番</th><th>機械</th><th>ユニット</th><th>品名</th><th>寸法・型式</th><th>数量</th><th>発注先</th><th>納期</th><th>判定</th><th>状況・対応</th></tr></thead>';
+  const thead = el('thead'), hr = el('tr');
+  LL_COLS.forEach(c => {
+    const th = el('th');
+    const on = (llExcl[c.key] && llExcl[c.key].size) || (llSort && llSort.key === c.key);
+    th.appendChild(el('span', '', c.label));
+    const b = el('button', 'll-fbtn' + (on ? ' on' : ''), llSort && llSort.key === c.key ? (llSort.dir > 0 ? '▲' : '▼') : '▾');
+    b.type = 'button';
+    b.title = `${c.label}で並べ替え・絞り込み` + (llExcl[c.key] && llExcl[c.key].size ? '（絞り込み中）' : '');
+    if (llExcl[c.key] && llExcl[c.key].size) b.textContent = '⏷';
+    b.addEventListener('click', e => { e.stopPropagation(); llOpenPop(c, b); });
+    th.appendChild(b);
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  t.appendChild(thead);
+
   const tb = el('tbody');
-  rows.forEach(it => {
-    const col = llColsOf(it)[0];
-    const closed = LL_CLOSED_CATS.includes(llCatKey(it.category));
-    const j = col ? llJudge(it, col.project_number, col.machine) : '';
-    const tr = el('tr', [j ? `j-${j}` : '', canEditLL ? 'editable' : '', closed ? 'closed' : ''].filter(Boolean).join(' '));
-    const td = (text, cls) => { const c = el('td', cls || '', text === null || text === undefined ? '' : String(text)); tr.appendChild(c); return c; };
-    td(it.row_no, 'num');
-    td('').appendChild(el('span', `ll-chip cat-${llCatKey(it.category) || 'x'}`, llCatName(it.category)));
-    td(it.project_number);
-    const mc = td(it.machine);
-    if (col && col.machine !== it.machine) mc.appendChild(el('span', 'll-map-to', `→${col.machine}`));
-    if (!col) { mc.appendChild(el('span', 'll-nolink', '未登録')); mc.title = '電気工程表に、この工番・機械の行がありません（進捗確認表には出ません）'; }
-    td(it.unit);
-    td(it.item_name, 'll-strong');
-    td(it.model, 'll-model');
-    td(it.quantity, 'num');
-    td(it.supplier);
-    td(it.due_text, 'nowrap');
-    const jc = td(j ? '⚠ ' + llJudgeText(j, col.project_number, col.machine) : '', j ? `ll-j ${j === 'test' ? 'late' : 'soon'}` : 'll-j');
-    if (!j && col && !closed && it.due_date
-      && !dateOf(recOf(col.project_number, col.machine, LL_BANKUMI_NO)) && !dateOf(recOf(col.project_number, col.machine, LL_TEST_NO))) jc.textContent = '（日程なし）';
-    td(it.status_note, 'll-notecell');
+  rows.forEach(ctx => {
+    const it = ctx.it;
+    const tr = el('tr', [ctx.j ? `j-${ctx.j}` : '', canEditLL ? 'editable' : '', ctx.closed ? 'closed' : ''].filter(Boolean).join(' '));
+    LL_COLS.forEach(c => {
+      const v = c.key === 'judge' ? ctx.judge : it[c.key];
+      const td = el('td', c.cls || '', c.chip ? '' : v === null || v === undefined ? '' : String(v));
+      if (c.chip) td.appendChild(el('span', `ll-chip cat-${llCatKey(it.category) || 'x'}`, llCatName(it.category)));
+      if (c.machine && ctx.col && ctx.col.machine !== it.machine) td.appendChild(el('span', 'll-map-to', `→${ctx.col.machine}`));
+      if (c.key === 'judge') {
+        if (ctx.j) td.classList.add(ctx.j === 'test' ? 'late' : 'soon');
+        if (!ctx.col) td.title = '電気工程表に、この工番・機械の行がありません（進捗確認表には出ません）';
+      }
+      tr.appendChild(td);
+    });
     if (canEditLL) tr.addEventListener('click', () => llOpenEditor(it));
     tb.appendChild(tr);
   });
   t.appendChild(tb);
+  const scroll = { l: wrap.scrollLeft, t: wrap.scrollTop };
   wrap.innerHTML = '';
-  if (!rows.length) wrap.appendChild(el('div', 'dt-muted', '条件に合う長納期品はありません'));
-  else wrap.appendChild(t);
+  wrap.appendChild(t);
+  if (!rows.length) wrap.appendChild(el('div', 'dt-muted ll-empty', '条件に合う長納期品はありません'));
+  wrap.scrollLeft = scroll.l; wrap.scrollTop = scroll.t;
 }
+
+// ─── フィルターの小窓（Excel のオートフィルター） ─────────
+function llClosePop() { if (llPop) { llPop.remove(); llPop = null; } }
+function llOpenPop(c, btn) {
+  if (llPop && llPop.dataset.key === c.key) { llClosePop(); return; }
+  llClosePop();
+  const pop = el('div', 'll-fpop');
+  pop.dataset.key = c.key;
+  pop.addEventListener('click', e => e.stopPropagation());
+  llPop = pop;
+
+  const sortBtn = (label, dir) => {
+    const s = el('button', 'll-fsort' + (llSort && llSort.key === c.key && llSort.dir === dir ? ' on' : ''), label);
+    s.type = 'button';
+    s.addEventListener('click', () => { llSort = { key: c.key, dir }; llSaveState(); llClosePop(); llRenderTable(); });
+    pop.appendChild(s);
+  };
+  sortBtn(c.num || c.key === 'due_text' ? '↑ 昇順（小さい順・早い順）' : '↑ 昇順（あ→ん・A→Z）', 1);
+  sortBtn(c.num || c.key === 'due_text' ? '↓ 降順（大きい順・遅い順）' : '↓ 降順（ん→あ・Z→A）', -1);
+  if (llSort && llSort.key === c.key) {
+    const s = el('button', 'll-fsort', '並べ替えを外す'); s.type = 'button';
+    s.addEventListener('click', () => { llSort = null; llSaveState(); llClosePop(); llRenderTable(); });
+    pop.appendChild(s);
+  }
+  pop.appendChild(el('div', 'll-fsep'));
+
+  // 値の一覧（ほかの列で絞り込んだ後の値）。並びは列の並べ替えと同じ考え方
+  const counts = new Map(), order = new Map();
+  llFilteredCtx(c.key).forEach(ctx => {
+    const v = llCellVal(ctx, c.key);
+    counts.set(v, (counts.get(v) || 0) + 1);
+    if (!order.has(v)) order.set(v, c.sort ? c.sort(ctx.it) : v);
+  });
+  (llExcl[c.key] || new Set()).forEach(v => { if (!counts.has(v)) { counts.set(v, 0); order.set(v, v); } }); // 外した値も戻せるように出す
+  const vals = [...counts.keys()].sort((a, b) => {
+    if ((a === LL_BLANK) !== (b === LL_BLANK)) return a === LL_BLANK ? 1 : -1;
+    const oa = order.get(a), ob = order.get(b);
+    if (c.num && !isNaN(Number(a)) && !isNaN(Number(b))) return Number(a) - Number(b);
+    return typeof oa === 'number' && typeof ob === 'number' ? oa - ob || String(a).localeCompare(String(b), 'ja')
+      : String(oa).localeCompare(String(ob), 'ja', { numeric: true });
+  });
+  const excl = new Set(llExcl[c.key] || []); // 小窓の中で変えている途中の値
+
+  const search = el('input', 'll-input ll-fsearch'); search.type = 'search'; search.placeholder = '検索';
+  pop.appendChild(search);
+  const list = el('div', 'll-flist');
+  pop.appendChild(list);
+  const drawList = () => {
+    list.innerHTML = '';
+    const q = llNorm(search.value);
+    const shown = vals.filter(v => !q || llNorm(v).includes(q));
+    const all = el('label', 'll-fitem all');
+    const ac = el('input'); ac.type = 'checkbox';
+    const nOn = shown.filter(v => !excl.has(v)).length;
+    ac.checked = nOn === shown.length; ac.indeterminate = nOn > 0 && nOn < shown.length;
+    ac.addEventListener('change', () => { shown.forEach(v => ac.checked ? excl.delete(v) : excl.add(v)); drawList(); });
+    all.appendChild(ac); all.appendChild(el('span', '', q ? '(検索結果をすべて選択)' : '(すべて選択)'));
+    list.appendChild(all);
+    shown.forEach(v => {
+      const row = el('label', 'll-fitem');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = !excl.has(v);
+      cb.addEventListener('change', () => { cb.checked ? excl.delete(v) : excl.add(v); drawList(); });
+      row.appendChild(cb);
+      row.appendChild(el('span', 'll-fval', c.key === 'category' && v !== LL_BLANK ? llCatName(v) : v));
+      row.appendChild(el('em', '', String(counts.get(v))));
+      list.appendChild(row);
+    });
+    if (!shown.length) list.appendChild(el('div', 'dt-muted', '該当なし'));
+    ok.disabled = vals.every(v => excl.has(v));
+  };
+  search.addEventListener('input', drawList);
+
+  const foot = el('div', 'll-ffoot');
+  const ok = el('button', 'am-btn sm dark', 'OK'); ok.type = 'button';
+  ok.addEventListener('click', () => { llExcl[c.key] = excl; llSaveState(); llClosePop(); llRenderTable(); });
+  const cancel = el('button', 'am-btn sm', 'キャンセル'); cancel.type = 'button';
+  cancel.addEventListener('click', llClosePop);
+  if (llExcl[c.key] && llExcl[c.key].size) {
+    const off = el('button', 'am-btn sm', '絞り込みを外す'); off.type = 'button';
+    off.addEventListener('click', () => { delete llExcl[c.key]; llSaveState(); llClosePop(); llRenderTable(); });
+    foot.appendChild(off);
+  }
+  foot.appendChild(el('span', 'll-grow'));
+  foot.appendChild(ok); foot.appendChild(cancel);
+  pop.appendChild(foot);
+  drawList();
+
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+  pop.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - h - 8))}px`;
+  setTimeout(() => search.focus(), 0);
+}
+document.addEventListener('click', () => llClosePop());
+document.addEventListener('keydown', e => { if (e.key === 'Escape') llClosePop(); });
