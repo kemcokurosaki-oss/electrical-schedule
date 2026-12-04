@@ -13,6 +13,8 @@
   <script src="m365-login.js"></script>
   <link rel="stylesheet" href="style.css?v=20261118v6">
   <link rel="stylesheet" href="denki-v2.css?v=20261203v1">
+  <!-- 2026-12-04 の見た目（上だけのメニュー・紺の濃淡の色・縦の流れの今の状況）。denki-v2.css の後に読む -->
+  <link rel="stylesheet" href="denki-v3.css?v=20261204v2">
   <!-- ガントチャート（gantt.js・taskpanel.js・tasklist.js・vendor）はファイルを残したまま、読み込みを止めています -->
 </head>
 <body class="v2" data-view="sheet">
@@ -20,41 +22,44 @@
 <div id="loading-overlay" class="visible">読み込み中...</div>
 
 <div id="app">
-  <!-- 左メニュー（細い表示だけ） -->
-  <nav id="side-nav">
-    <button class="v2-logo" id="nav-logo" type="button" title="電気工程表（ページを開き直す）">
-      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#fff"/><rect x="6.5" y="8.5" width="19" height="17" rx="2.5" fill="none" stroke="#2f3a4a" stroke-width="2"/><path d="M6.5 13.5 H25.5 M12 6 V10 M20 6 V10" stroke="#2f3a4a" stroke-width="2" stroke-linecap="round"/><path d="M17.5 15.5 L13 21 H16 L15 24.5 L19.5 19 H16.5 Z" fill="#e8a317"/></svg>
-    </button>
-    <button class="v2-nav-item active" id="tab-sheet" type="button" title="進捗確認表">進捗表</button>
-    <button class="v2-nav-item" id="tab-minutes" type="button" title="議事録">議事録</button>
-    <div class="v2-nav-pns" id="nav-projects"></div>
-    <div class="v2-nav-bottom">
-      <div class="v2-admin" id="nav-admin" hidden>
-        <button class="v2-admin-btn" id="btn-admin" type="button" title="管理画面を開く">管理</button>
-      </div>
-      <!-- ここにログイン中のユーザー表示が入る（m365-login.js） -->
-      <span id="nav-user-anchor" hidden></span>
-    </div>
-  </nav>
-
   <div id="main">
-    <header id="app-bar" class="v2-bar">
+    <!-- 上のバー（紺）：ロゴ・進捗表/議事録・工番の切り替え・会議・管理・ログイン中のユーザー -->
+    <header id="app-bar" class="v3-top">
+      <button class="v3-logo" id="nav-logo" type="button" title="電気工程表（ページを開き直す）">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#fff"/><rect x="6.5" y="8.5" width="19" height="17" rx="2.5" fill="none" stroke="#2f3a4a" stroke-width="2"/><path d="M6.5 13.5 H25.5 M12 6 V10 M20 6 V10" stroke="#2f3a4a" stroke-width="2" stroke-linecap="round"/><path d="M17.5 15.5 L13 21 H16 L15 24.5 L19.5 19 H16.5 Z" fill="#e8a317"/></svg>
+        <b>電気工程表</b>
+      </button>
+      <nav class="v3-tabs">
+        <button class="v3-tab active" id="tab-sheet" type="button" title="進捗確認表">進捗表</button>
+        <button class="v3-tab" id="tab-minutes" type="button" title="議事録">議事録</button>
+      </nav>
+      <div class="v3-pns" id="nav-projects"></div>
+      <div class="v3-right">
+        <span class="v2-save" id="save-status"></span>
+        <div class="v2-meeting" id="meeting-box"></div>
+        <div class="v2-admin" id="nav-admin" hidden>
+          <button class="v2-admin-btn" id="btn-admin" type="button" title="管理画面を開く">管理</button>
+        </div>
+        <!-- ここにログイン中のユーザー表示が入る（m365-login.js） -->
+        <span id="nav-user-anchor" hidden></span>
+      </div>
+    </header>
+
+    <!-- 画面の見出しと凡例 -->
+    <div class="v3-sub">
       <span class="v2-title" id="view-title">進捗確認表</span>
-      <div class="v2-meeting" id="meeting-box"></div>
-      <span class="v2-save" id="save-status"></span>
+      <span class="v3-scope" id="view-scope"></span>
       <div class="v2-legend" id="sheet-legend">
         <span><i class="lg late"></i>遅れ</span>
-        <span><i class="lg soon"></i>注意</span>
-        <span><i class="lg wip"></i>作業中</span>
-        <span><i class="lg wait"></i>確認依頼中</span>
-        <span><i class="lg order"></i>手配中</span>
+        <span><i class="lg soon"></i>注意（3日以内）</span>
+        <span><i class="lg wip"></i>作業中・確認依頼中・手配中</span>
         <span><i class="lg yet"></i>未着手</span>
         <span><i class="lg done"></i>完了</span>
         <span><i class="lg na"></i>対象外</span>
         <span><i class="lg missing"></i>日付なし</span>
         <span><i class="lg memo"></i>メモあり</span>
       </div>
-    </header>
+    </div>
 
     <!-- 進捗確認表: 1台の機械を1行、項目を横に並べる。マスを押すと右に詳細 -->
     <div id="view-sheet" class="view active">
@@ -81,10 +86,10 @@
 <script src="utils.js?v=20261118v6"></script>
 <script src="manage.js?v=20261118v6"></script>
 <script src="minutes.js?v=20261201v1"></script>
-<script src="sheet.js?v=20261203v1"></script>
-<script src="checks.js?v=20261203v2"></script>
+<script src="sheet.js?v=20261204v1"></script>
+<script src="checks.js?v=20261204v1"></script>
 <script src="schedule.js?v=20261201v1"></script>
 <script src="admin.js?v=20261203v1"></script>
-<script src="app.js?v=20261130v1"></script>
+<script src="app.js?v=20261204v1"></script>
 </body>
 </html>

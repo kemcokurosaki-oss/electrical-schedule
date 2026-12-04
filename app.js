@@ -29,25 +29,41 @@ document.getElementById('tab-minutes').addEventListener('click', () => showView(
 // アプリのアイコンはページを開き直す
 document.getElementById('nav-logo').addEventListener('click', () => location.reload());
 
-// ─── 左メニューの工事番号 ─────────────────────────────
-// 押すとその工番だけを表示。もう一度押すと全部に戻る
+// ─── 上のバーの工事番号 ─────────────────────────────
+// 押すとその工番だけを表示。「すべて」で全部に戻る。遅れ・日付なしがある工番には赤い点
+function pnHasProblem(pn) {
+  return currentProjects.some(p => p.project_number === pn && PROCESSES.some(pr => {
+    const r = recOf(pn, p.machine, pr.no);
+    return dueOf(r) === 'late' || isMissingDate(r);
+  }));
+}
 function renderNavProjects() {
   const box = document.getElementById('nav-projects');
+  if (!box) return;
   box.innerHTML = '';
+  const pick = pn => {
+    setSheetPn(pn);
+    if (currentView !== 'sheet') showView('sheet'); else renderSheet();
+  };
+  const all = document.createElement('button');
+  all.type = 'button';
+  all.className = 'v3-pn' + (!sheetPn && currentView === 'sheet' ? ' active' : '');
+  all.textContent = 'すべて';
+  all.addEventListener('click', () => pick(null));
+  box.appendChild(all);
   const seen = new Set();
   currentProjects.forEach(p => {
     const pn = p.project_number;
     if (seen.has(pn)) return;
     seen.add(pn);
+    const bad = pnHasProblem(pn);
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'v2-np' + (pn === sheetPn && currentView === 'sheet' ? ' active' : '');
-    b.title = `${pn} ${p.customer_name || ''}`;
+    b.className = 'v3-pn' + (pn === sheetPn && currentView === 'sheet' ? ' active' : '');
+    b.title = `${pn} ${p.customer_name || ''}${bad ? '\n遅れ・日付なしの項目があります' : ''}`;
     b.textContent = pn;
-    b.addEventListener('click', () => {
-      setSheetPn(sheetPn === pn ? null : pn);
-      if (currentView !== 'sheet') showView('sheet'); else { renderSheet(); renderNavProjects(); }
-    });
+    if (bad) { const i = document.createElement('i'); i.className = 'late'; b.appendChild(i); }
+    b.addEventListener('click', () => pick(sheetPn === pn ? null : pn));
     box.appendChild(b);
   });
 }

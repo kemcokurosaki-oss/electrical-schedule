@@ -1,4 +1,5 @@
 // ─── 進捗確認表（v2） ─────────────────────────────────────
+// 2026-12-04 見た目の変更：機械名の下の進捗バーをなくす・段階の幅を画面に合わせる・詳細の上に予定日と状態（プルダウン）の帯
 // 1台の機械を1行、項目（config.js の PROCESSES）を横に並べる。マスを押すと右に詳細表示。
 //   予定日・状態 … denki_process_status（予定日は start_date・end_date に同じ日付）
 //   確認事項（ステップ・追加の確認事項）・決定事項 … checks.js（denki_item_checks・denki_item_decisions）
@@ -27,6 +28,11 @@ const PROC_SHORT = { 1: '既設図面', 4: '購入\n部品表', 6: '回路図', 
   8: '長納期品\n手配', 10: '機器リスト', 12: '操作盤\n外形図', 13: '電気図面', 14: '部品手配',
   17: '最終図面', 18: '部品入荷', 19: '艤装開始', 20: '盤組開始', 22: '試運転' };
 const ST_CLASS = { '作業中': 'wip', '確認依頼中': 'wait', '手配中': 'order', '完了': 'done', '対象外': 'na', '未': 'yet' };
+// 状態のプルダウンの並び（保存する値は今までと同じ。「未」は画面では「未着手」と出す）
+const ST_MENU = ['未', '作業中', '確認依頼中', '手配中', '完了', '対象外'];
+function stLabel(s) { return s === '未' ? '未着手' : s || '未設定'; }
+// 段階の幅：画面が広いときはマスを広げる（見出しと行で同じ幅にする。マス1つは 66〜120px）
+function groupFlex(box, n) { box.style.flex = `${n} 1 0px`; box.style.minWidth = `${n * 70 + 13}px`; box.style.maxWidth = `${n * 124 + 13}px`; }
 const SNAP_FIELDS = ['st', 'sched', 'checks', 'decide', 'memo'];
 // step・ball・due は以前の記録を表示するためだけに残す
 const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', checks: '確認事項', decide: '決定事項', memo: '自由メモ' };
@@ -106,6 +112,9 @@ function renderSheet() {
     return;
   }
   const cols = sheetCols();
+  const scope = document.getElementById('view-scope');
+  if (scope) scope.textContent = `${sheetPn ? '工番 ' + sheetPn : 'すべての工番'}・${cols.length}台`;
+  if (typeof renderNavProjects === 'function') renderNavProjects(); // 工番の赤い点・選択を最新にする
   const opens = SHEET_GROUPS.map(g => groupIsOpen(g, cols));
   const scroll = { l: wrap.scrollLeft, t: wrap.scrollTop };
   const grid = el('div', 'v2-grid');
@@ -120,6 +129,7 @@ function renderSheet() {
   head.appendChild(corner);
   SHEET_GROUPS.forEach((g, i) => {
     const gh = el('div', 'v2-gh' + (opens[i] ? '' : ' closed'));
+    if (opens[i]) groupFlex(gh, g.nos.length);
     const t = el('button', 'v2-gtitle');
     t.type = 'button';
     t.title = '押すとたたむ／開く';
@@ -174,10 +184,9 @@ function machineRow(col, opens) {
   const m = el('button', 'v2-mcell');
   m.type = 'button';
   m.title = `${pn} ${machine}　対象外を除く ${pr.total} 項目のうち ${pr.done} 項目が完了\n押すと「その他のメモ」を開きます`;
-  m.innerHTML = '<div class="v2-mtop"><b class="v2-mname"></b><span class="v2-mprog"></span></div><div class="v2-bar"><i></i></div>';
+  m.innerHTML = '<div class="v2-mtop"><b class="v2-mname"></b><span class="v2-mprog"></span></div>';
   m.querySelector('.v2-mname').textContent = machine || '(機種なし)';
   m.querySelector('.v2-mprog').textContent = `${pr.done}/${pr.total}`;
-  m.querySelector('.v2-bar i').style.width = (pr.total ? Math.round(pr.done / pr.total * 100) : 0) + '%';
   if (memoOf(pn, machine, SHEET_OTHER_NO)) m.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === SHEET_OTHER_NO) m.classList.add('sel');
   m.addEventListener('click', () => selectCell(pn, machine, SHEET_OTHER_NO));
@@ -185,6 +194,7 @@ function machineRow(col, opens) {
 
   SHEET_GROUPS.forEach((g, i) => {
     const box = el('div', 'v2-gcells' + (opens[i] ? '' : ' closed'));
+    if (opens[i]) groupFlex(box, g.nos.length);
     if (opens[i]) {
       g.nos.forEach(no => box.appendChild(sheetCell(col, no)));
     } else {
@@ -221,7 +231,7 @@ function sheetCell(col, no) {
   c.textContent = st === '対象外' ? '' : miss ? '日付なし' : md(dateOf(rec));
   if (hasNote(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) c.classList.add('sel');
-  c.title = `${dispNo(no)} ${procName(no)}\n${st || '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
+  c.title = `${dispNo(no)} ${procName(no)}\n${st ? stLabel(st) : '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
   c.addEventListener('click', () => selectCell(pn, machine, no));
   return c;
 }
@@ -311,8 +321,10 @@ function renderDetail(force) {
 
   if (no) {
     const rec = recOf(pn, machine, no), date = dateOf(rec), due = dueOf(rec);
-    // 予定日
-    const sec = section(body, '予定日');
+    // 上の帯：予定日と状態（プルダウン）
+    const band = el('div', 'dt-band');
+    const c1 = el('div', 'dt-band-cell');
+    c1.appendChild(el('span', 'dt-label', '予定日'));
     const row = el('div', 'dt-daterow');
     const di = el('input', 'dt-date');
     const locked = lockedDateNote(no);
@@ -325,24 +337,38 @@ function renderDetail(force) {
       const n = daysFromToday(date);
       row.appendChild(el('span', 'dt-due ' + due, due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`));
     }
-    sec.appendChild(row);
-    if (locked) sec.appendChild(el('div', 'dt-note dt-lock', locked));
-    if (isMissingDate(rec)) sec.appendChild(el('div', 'dt-warn', '予定日を入れてください（対象外以外は必須です）'));
+    c1.appendChild(row);
+    band.appendChild(c1);
 
-    // 状態
-    const sec2 = section(body, '状態');
-    const grid = el('div', 'dt-status');
-    STATUS_LIST.forEach(s => {
-      const b = el('button', `dt-st c-${ST_CLASS[s]}${rec.status === s ? ' on' : ''}`, s);
-      b.type = 'button'; b.disabled = ro;
-      b.addEventListener('click', () => {
-        const next = rec.status === s ? null : s;
-        if (next && next !== '対象外' && !date) alert('予定日が入っていません。対象外以外は予定日を必ず入れてください。');
-        saveStatus({ status: next });
+    const c2 = el('div', 'dt-band-cell');
+    c2.appendChild(el('span', 'dt-label', '状態'));
+    const sbtn = el('button', `dt-stbtn c-${ST_CLASS[rec.status] || 'pending'}`);
+    sbtn.type = 'button'; sbtn.disabled = ro;
+    sbtn.innerHTML = '<span></span><svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    sbtn.firstChild.textContent = stLabel(rec.status);
+    const menu = el('div', 'dt-stmenu');
+    menu.hidden = true;
+    ST_MENU.forEach(st => {
+      const o = el('button', 'dt-stopt' + (rec.status === st ? ' on' : ''));
+      o.type = 'button';
+      o.appendChild(el('i', `dt-sw c-${ST_CLASS[st]}`));
+      o.appendChild(el('span', '', stLabel(st)));
+      o.appendChild(el('em', '', rec.status === st ? '✓' : ''));
+      o.addEventListener('click', () => {
+        menu.hidden = true;
+        if (rec.status === st) return;
+        if (st !== '対象外' && !date) alert('予定日が入っていません。対象外以外は予定日を必ず入れてください。');
+        saveStatus({ status: st });
       });
-      grid.appendChild(b);
+      menu.appendChild(o);
     });
-    sec2.appendChild(grid);
+    sbtn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+    c2.appendChild(sbtn);
+    c2.appendChild(menu);
+    band.appendChild(c2);
+    body.appendChild(band);
+    if (locked) body.appendChild(el('div', 'dt-note dt-lock', locked));
+    if (isMissingDate(rec)) body.appendChild(el('div', 'dt-warn', '予定日を入れてください（対象外以外は必須です）'));
   }
 
   // 今の状況（確認事項を1行ずつ。行ごとに担当者と期限）
@@ -350,6 +376,7 @@ function renderDetail(force) {
   const nh = el('div', 'dt-nowhead');
   nh.appendChild(el('b', '', no ? '今の状況' : pn === GLOBAL_PN ? '全体の決定事項（すべての工番に関わること）' : 'その他のメモ（項目以外のこと）'));
   if (no && checksReady) nh.appendChild(el('span', 'dt-steptext', checkCountText(checkRows(pn, machine, no))));
+  if (no && checksReady && !ro) nh.appendChild(el('span', 'dt-hint', '右端のトグル＝この機械で要・不要'));
   now.appendChild(nh);
 
   if (no) {
@@ -537,3 +564,8 @@ async function recordHistory(pn, machine, no, before) {
   }
   if (sheetSel && noteKey(sheetSel.pn, sheetSel.machine, sheetSel.no) === key) loadDetailHistory(pn, machine, no);
 }
+
+// 状態のプルダウンは、ほかの所を押したら閉じる
+document.addEventListener('click', e => {
+  document.querySelectorAll('.dt-stmenu').forEach(m => { if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
+});
