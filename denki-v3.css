@@ -209,3 +209,7 @@ body.read-only .ck-dot { cursor: default; }
 
 /* 2026-12-04 4つの段階の見出し・折りたたみをやめたので、番号を見出しの高さの中央に置く */
 .v2-gh.v3-flat { justify-content: center; }
+
+/* 2026-12-04 表の横幅を固定：右の編集画面を閉じても表を広げない（枠も表の幅に合わせる。入りきらないときは横スクロール） */
+#sheet-wrap { flex: 0 1 auto; }
+.v2-grid, .v2-row { min-width: 0; }

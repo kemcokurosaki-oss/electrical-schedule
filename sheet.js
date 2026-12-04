@@ -26,8 +26,8 @@ const ST_CLASS = { '作業中': 'wip', '確認依頼中': 'wait', '手配中': '
 // 状態のプルダウンの並び（保存する値は今までと同じ。「未」は画面では「未着手」と出す）
 const ST_MENU = ['未', '作業中', '確認依頼中', '手配中', '完了', '対象外'];
 function stLabel(s) { return s === '未' ? '未着手' : s || '未設定'; }
-// 段階の幅：画面が広いときはマスを広げる（見出しと行で同じ幅にする。マス1つは 66〜120px）
-function groupFlex(box, n) { box.style.flex = `${n} 1 0px`; box.style.minWidth = `${n * 70 + 13}px`; box.style.maxWidth = `${n * 124 + 13}px`; }
+// 項目の幅：右の編集画面を出していてもいなくても同じ幅に固定する（見出しと行で同じ幅。マス1つは 66px）
+function groupFlex(box, n) { const w = `${n * 70 + 13}px`; box.style.flex = `0 0 ${w}`; box.style.width = w; box.style.minWidth = w; box.style.maxWidth = w; }
 const SNAP_FIELDS = ['st', 'sched', 'checks', 'decide', 'memo'];
 // step・ball・due は以前の記録を表示するためだけに残す
 const SNAP_LABELS = { st: '状態', sched: '予定日', step: 'ステップ', ball: '対応中', due: '期限', checks: '確認事項', decide: '決定事項', memo: '自由メモ' };
@@ -199,6 +199,7 @@ function sheetCell(col, no) {
   if (hasNote(pn, machine, no)) c.appendChild(el('span', 'v2-dot'));
   if (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine && sheetSel.no === no) c.classList.add('sel');
   c.title = `${dispNo(no)} ${procName(no)}\n${st ? stLabel(st) : '状態なし'}　${dateOf(rec) ? ymd(dateOf(rec)) : '予定日なし'}${due === 'late' ? '（遅れ）' : due === 'soon' ? '（注意）' : ''}`;
+  if (no === LONGLEAD_NO) longleadBadge(c, pn, machine); // 長納期品の件数と⚠（longlead.js）
   c.addEventListener('click', () => selectCell(pn, machine, no));
   return c;
 }
@@ -336,6 +337,7 @@ function renderDetail(force) {
     body.appendChild(band);
     if (locked) body.appendChild(el('div', 'dt-note dt-lock', locked));
     if (isMissingDate(rec)) body.appendChild(el('div', 'dt-warn', '予定日を入れてください（対象外以外は必須です）'));
+    if (no === LONGLEAD_NO) renderLonglead(body, pn, machine); // 資材部の長納期品リスト（longlead.js）
   }
 
   // 今の状況（確認事項を1行ずつ。行ごとに担当者と期限）
