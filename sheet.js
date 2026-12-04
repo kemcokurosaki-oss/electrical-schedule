@@ -11,18 +11,13 @@ let itemMemos = {};   // noteKey → { body, updated_at }
 let stepDefs = {};    // 項目番号 → ステップ名の配列
 let sheetPn = null;   // 表示する工番（null はすべて）
 let sheetSel = null;  // 選んでいるマス { pn, machine, no }
-const groupOpenOverride = {}; // 段階の開閉を押して変えたもの
 try { sheetPn = localStorage.getItem('denki_sheet_pn') || null; } catch (_) { /* 覚えていなければ全部 */ }
 
 const SHEET_OTHER_NO = 0;
 const GLOBAL_PN = '全体'; // 全体の決定事項を入れる工番の代わりの名前
 // nos は項目のキー（config.js の PROCESSES の no）
-const SHEET_GROUPS = [
-  { name: '設計情報の入手', nos: [1, 4, 6, 7] },
-  { name: '機器・操作盤', nos: [8, 10, 12] },
-  { name: '電気図面・手配', nos: [13, 14, 17] },
-  { name: '製作・試運転', nos: [18, 19, 20, 22] },
-];
+// 2026-12-04 4つの段階に分けて折りたたむのをやめ、1〜14 を1つのまとまりで並べる（並び順は PROCESSES）
+const SHEET_GROUPS = [{ name: '', nos: PROCESSES.map(p => p.no) }];
 // 列の見出しに出す短い名前
 const PROC_SHORT = { 1: '既設図面', 4: '購入\n部品表', 6: '回路図', 7: '運転方案',
   8: '長納期品\n手配', 10: '機器リスト', 12: '操作盤\n外形図', 13: '電気図面', 14: '部品手配',
@@ -83,11 +78,6 @@ function shipDateOf(col) {
   const t = (ganttTasks[`${col.project_number}__${col.machine}`] || []).find(x => String(x.text || '').trim() === '工場出荷');
   return t ? (t.end_date || t.start_date || '') : '';
 }
-// 段階の全部の項目が完了・対象外なら、最初は閉じて表示する
-function groupIsOpen(g, cols) {
-  if (groupOpenOverride[g.name] !== undefined) return groupOpenOverride[g.name];
-  return !cols.every(c => g.nos.every(no => { const s = recOf(c.project_number, c.machine, no).status; return s === '完了' || s === '対象外'; }));
-}
 
 // 議事録用に、項目の今の内容をまとめる
 function snapOf(pn, machine, no) {
@@ -115,7 +105,6 @@ function renderSheet() {
   const scope = document.getElementById('view-scope');
   if (scope) scope.textContent = `${sheetPn ? '工番 ' + sheetPn : 'すべての工番'}・${cols.length}台`;
   if (typeof renderNavProjects === 'function') renderNavProjects(); // 工番の赤い点・選択を最新にする
-  const opens = SHEET_GROUPS.map(g => groupIsOpen(g, cols));
   const scroll = { l: wrap.scrollLeft, t: wrap.scrollTop };
   const grid = el('div', 'v2-grid');
 
@@ -127,30 +116,18 @@ function renderSheet() {
   gb.addEventListener('click', () => selectCell(GLOBAL_PN, '', 0));
   corner.appendChild(gb);
   head.appendChild(corner);
-  SHEET_GROUPS.forEach((g, i) => {
-    const gh = el('div', 'v2-gh' + (opens[i] ? '' : ' closed'));
-    if (opens[i]) groupFlex(gh, g.nos.length);
-    const t = el('button', 'v2-gtitle');
-    t.type = 'button';
-    t.title = '押すとたたむ／開く';
-    t.innerHTML = `<span class="v2-caret">${opens[i] ? '▼' : '▶'}</span><span></span>`;
-    t.lastChild.textContent = opens[i] ? g.name : `${dispNo(g.nos[0])}～${dispNo(g.nos[g.nos.length - 1])}`;
-    t.addEventListener('click', () => { groupOpenOverride[g.name] = !opens[i]; renderSheet(); });
-    gh.appendChild(t);
-    if (opens[i]) {
-      const nums = el('div', 'v2-nums');
-      g.nos.forEach(no => {
-        const n = el('div', 'v2-num' + (sheetSel && sheetSel.no === no ? ' sel' : ''));
-        n.title = `${dispNo(no)} ${procName(no)}`;
-        n.appendChild(el('b', '', dispNo(no)));
-        n.appendChild(el('span', '', PROC_SHORT[no] || ''));
-        nums.appendChild(n);
-      });
-      gh.appendChild(nums);
-    } else {
-      const s = el('div', 'v2-num-closed', g.name);
-      gh.appendChild(s);
-    }
+  SHEET_GROUPS.forEach(g => {
+    const gh = el('div', 'v2-gh v3-flat');
+    groupFlex(gh, g.nos.length);
+    const nums = el('div', 'v2-nums');
+    g.nos.forEach(no => {
+      const n = el('div', 'v2-num' + (sheetSel && sheetSel.no === no ? ' sel' : ''));
+      n.title = `${dispNo(no)} ${procName(no)}`;
+      n.appendChild(el('b', '', dispNo(no)));
+      n.appendChild(el('span', '', PROC_SHORT[no] || ''));
+      nums.appendChild(n);
+    });
+    gh.appendChild(nums);
     head.appendChild(gh);
   });
   const sh = el('div', 'v2-gh v2-ship-h');
@@ -167,7 +144,7 @@ function renderSheet() {
     lab.appendChild(el('span', '', g.customer || ''));
     pr.appendChild(lab);
     block.appendChild(pr);
-    g.cols.forEach(col => block.appendChild(machineRow(col, opens)));
+    g.cols.forEach(col => block.appendChild(machineRow(col)));
     grid.appendChild(block);
   });
 
@@ -177,7 +154,7 @@ function renderSheet() {
   renderDetail();
 }
 
-function machineRow(col, opens) {
+function machineRow(col) {
   const pn = col.project_number, machine = col.machine;
   const row = el('div', 'v2-row' + (sheetSel && sheetSel.pn === pn && sheetSel.machine === machine ? ' sel-row' : ''));
   const pr = progressOf(col);
@@ -192,20 +169,10 @@ function machineRow(col, opens) {
   m.addEventListener('click', () => selectCell(pn, machine, SHEET_OTHER_NO));
   row.appendChild(m);
 
-  SHEET_GROUPS.forEach((g, i) => {
-    const box = el('div', 'v2-gcells' + (opens[i] ? '' : ' closed'));
-    if (opens[i]) groupFlex(box, g.nos.length);
-    if (opens[i]) {
-      g.nos.forEach(no => box.appendChild(sheetCell(col, no)));
-    } else {
-      let d = 0, t = 0;
-      g.nos.forEach(no => { const s = recOf(pn, machine, no).status; if (s === '対象外') return; t++; if (s === '完了') d++; });
-      const s = el('button', 'v2-gsum' + (t === d ? ' all' : ''), t === 0 ? '対象外' : t === d ? '✓ 完了' : `${d}/${t} 完了`);
-      s.type = 'button';
-      s.title = `${g.name}（押すと開く）`;
-      s.addEventListener('click', () => { groupOpenOverride[g.name] = true; renderSheet(); });
-      box.appendChild(s);
-    }
+  SHEET_GROUPS.forEach(g => {
+    const box = el('div', 'v2-gcells');
+    groupFlex(box, g.nos.length);
+    g.nos.forEach(no => box.appendChild(sheetCell(col, no)));
     row.appendChild(box);
   });
 
