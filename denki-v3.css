@@ -64,7 +64,7 @@ body[data-view="minutes"] .v3-scope { display: none; }
 
 /* ─── 進捗確認表 ─── */
 #sheet-wrap { border-color: #c9ced4; }
-.v2-head { height: 92px; box-shadow: none; border-bottom: 1px solid #c9ced4; }
+.v2-head { height: 76px; box-shadow: none; border-bottom: 1px solid #c9ced4; }
 .v2-corner, .v2-mcell, .v2-pnlabel { width: 180px; box-shadow: inset -1px 0 0 #d5d9de; }
 .v2-global-btn { height: 38px; padding: 0 14px; border-color: #c9ced4; }
 .v2-global-btn.on { background: #2f3a4a; border-color: #2f3a4a; }
@@ -72,13 +72,15 @@ body[data-view="minutes"] .v3-scope { display: none; }
 .v2-gh { margin-left: 0; padding: 0 8px; border-left: 1px solid #eceef1; box-sizing: border-box; }
 .v2-gtitle { font-size: 13px; color: #5b636c; }
 .v2-caret { color: #9aa1a9; }
-.v2-num { flex: 1; width: auto; min-width: 66px; height: 52px; padding: 5px 2px 4px; background: transparent; color: #3f4751; }
+.v2-num { flex: 1; width: auto; min-width: 66px; height: 62px; padding: 5px 2px 4px; background: transparent; color: #3f4751; }
+.v2-head .v2-num b { font-size: 17px; }
+.v2-head .v2-num span { font-size: 12px; }
 .v2-num.sel { background: #2f3a4a; color: #fff; }
 .v2-gh.closed, .v2-gcells.closed { width: 147px; }
 .v2-num-closed { width: 130px; }
-.v2-ship-h { width: 150px; margin-left: 0; padding: 0 16px 14px; border-left: 1px solid #eceef1; }
-.v2-ship-label { padding: 0; gap: 4px; background: transparent; color: #3f4751; }
-.v2-pnrow { top: 92px; background: #eef0f3; border-top: none; border-bottom: 1px solid #e3e6ea; }
+.v2-ship-h { width: 150px; margin-left: 0; padding: 0 16px; border-left: 1px solid #eceef1; justify-content: center; }
+.v2-ship-label { padding: 0; gap: 4px; background: transparent; color: #3f4751; font-size: 15px; }
+.v2-pnrow { top: 76px; background: #eef0f3; border-top: none; border-bottom: 1px solid #e3e6ea; }
 .v2-pnlabel { padding: 8px 16px 8px 20px; background: #eef0f3; }
 .v2-pnlabel b { font-size: 16px; color: #2f3a4a; }
 .v2-pnlabel span { color: #5b636c; }
@@ -117,8 +119,17 @@ body[data-view="minutes"] .v3-scope { display: none; }
 .dt-band-cell { position: relative; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dt-band-cell + .dt-band-cell { border-left: 1px solid #e3e6ea; }
 .dt-band .dt-label { font-size: 12px; }
-.dt-band .dt-daterow { gap: 8px; flex-wrap: wrap; }
-.dt-band .dt-date { width: 150px; min-width: 0; height: 34px; font-size: 15px; }
+.dt-band .dt-daterow { gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: 34px; }
+.dt-datepick { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 2px 6px 2px 0; border-radius: 6px; cursor: pointer; }
+.dt-datepick.off { cursor: default; }
+.dt-datetext { font-size: 18px; font-weight: 700; color: #1f2b3d; white-space: nowrap; }
+.dt-datetext.none { font-size: 15px; font-weight: 500; color: #9b2c26; }
+.dt-calicon { display: inline-flex; color: #5b636c; }
+.dt-datepick:not(.off):hover .dt-calicon { color: #1f2b3d; }
+.dt-datepick:not(.off):hover .dt-datetext { text-decoration: underline; text-underline-offset: 3px; }
+/* 本物の入力欄は透明にして文字とアイコンの上に重ねる（押すとカレンダーが開く） */
+.dt-band .dt-datepick .dt-date { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.dt-band .dt-datepick .dt-date:disabled { display: none; }
 .dt-due { font-size: 13px; padding: 3px 10px; }
 .dt-due.late { background: #f6d3cf; color: #9b2c26; }
 .dt-due.soon { background: #fbe8b8; color: #6e4c00; }

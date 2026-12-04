@@ -294,13 +294,28 @@ function renderDetail(force) {
     const c1 = el('div', 'dt-band-cell');
     c1.appendChild(el('span', 'dt-label', '予定日'));
     const row = el('div', 'dt-daterow');
-    const di = el('input', 'dt-date');
     const locked = lockedDateNote(no);
+    // 日付は「12/4（金）」の文字＋カレンダーのアイコン。押すとカレンダーが開く（入力欄は透明で上に重ねる）
+    const pick = el('label', 'dt-datepick' + (ro || locked ? ' off' : ''));
+    if (date) {
+      const x = parseLocalDate(date);
+      pick.appendChild(el('span', 'dt-datetext', `${md(date)}（${'日月火水木金土'[x.getDay()]}）`));
+    } else {
+      pick.appendChild(el('span', 'dt-datetext none', '未設定'));
+    }
+    if (!ro && !locked) {
+      const ic = el('span', 'dt-calicon');
+      ic.innerHTML = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 8.5h14M7 2.8v3.4M13 2.8v3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      pick.appendChild(ic);
+    }
+    const di = el('input', 'dt-date');
     di.type = 'date'; di.value = date; di.disabled = ro || !!locked;
+    di.title = '予定日を選ぶ';
     di.addEventListener('click', () => { try { di.showPicker(); } catch (_) { /* 対応していないブラウザ */ } });
     // 1〜8 はほかの項目も連動してずれる（schedule.js）
     di.addEventListener('change', () => changeItemDate(pn, machine, no, di.value));
-    row.appendChild(di);
+    pick.appendChild(di);
+    row.appendChild(pick);
     if (due && date) {
       const n = daysFromToday(date);
       row.appendChild(el('span', 'dt-due ' + due, due === 'late' ? `${-n}日遅れ` : n === 0 ? '今日まで' : `あと${n}日`));
@@ -345,7 +360,6 @@ function renderDetail(force) {
   const nh = el('div', 'dt-nowhead');
   nh.appendChild(el('b', '', no ? '今の状況' : pn === GLOBAL_PN ? '全体の決定事項（すべての工番に関わること）' : 'その他のメモ（項目以外のこと）'));
   if (no && checksReady) nh.appendChild(el('span', 'dt-steptext', checkCountText(checkRows(pn, machine, no))));
-  if (no && checksReady && !ro) nh.appendChild(el('span', 'dt-hint', '右端のトグル＝この機械で要・不要'));
   now.appendChild(nh);
 
   if (no) {
