@@ -17,6 +17,8 @@ body.v2 #app-bar.v3-top { background: #2f3a4a; min-height: 56px; padding: 0 20px
 /* style.css の #nav-projects（縦並び・左メニュー用）より強くするため ID 付きで指定 */
 #nav-projects.v3-pns { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 4px; padding: 3px; border-radius: 9px; background: #263040; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .v3-pns::-webkit-scrollbar { display: none; }
+/* 工事番号の絞り込みは進捗確認表だけに効くので、議事録・長納期品リストでは隠す */
+body[data-view="minutes"] #nav-projects.v3-pns, body[data-view="longlead"] #nav-projects.v3-pns { display: none; }
 .v3-pn { height: 28px; padding: 0 12px; border: none; border-radius: 7px; background: transparent; color: #c3cbd6; font-weight: 700; font-size: 13px;
   font-family: inherit; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .v3-pn:hover { color: #fff; }
