@@ -643,13 +643,13 @@ const LL_COLS = [
   { key: 'unit', label: 'ユニット' },
   { key: 'serial_no', label: '通番', cls: 'num', num: true },
   { key: 'item_name', label: '品名', cls: 'll-strong' },
-  { key: 'model', label: '寸法・型式', cls: 'll-model' },
-  { key: 'comment', label: 'コメント', cls: 'll-cmtcell' },
+  { key: 'model', label: '寸法・型式', cls: 'll-clip ll-w-model' },
+  { key: 'comment', label: 'コメント', cls: 'll-clip ll-w-cmt' },
   { key: 'quantity', label: '数量', cls: 'num', num: true },
   { key: 'supplier', label: '発注先', cls: 'nowrap' },
   { key: 'due_text', label: '納期', cls: 'nowrap', sort: it => it.due_date || it.due_text || null },
-  { key: 'judge', label: '判定', cls: 'll-j' },
-  { key: 'status_note', label: '状況・対応', cls: 'll-notecell' },
+  { key: 'judge', label: '判定', cls: 'll-j nowrap' },
+  { key: 'status_note', label: '状況・対応', cls: 'll-clip ll-w-note' },
 ];
 let llExcl = null;          // 列キー → 外した値の Set
 let llSort = null;          // { key, dir: 1 | -1 }（null は 工番→機械→No. の順）
@@ -683,10 +683,14 @@ function llRowCtx(it) {
   const closed = LL_CLOSED_CATS.includes(llCatKey(it.category));
   const j = col ? llJudge(it, col.project_number, col.machine) : '';
   let judge = '';
-  if (j) judge = '⚠ ' + llJudgeText(j, col.project_number, col.machine);
+  let judgeFull = '';
+  if (j) {
+    judgeFull = '⚠ ' + llJudgeText(j, col.project_number, col.machine);
+    judge = `⚠ ${j === 'test' ? '試運転' : '盤組'} ${md(dateOf(recOf(col.project_number, col.machine, j === 'test' ? LL_TEST_NO : LL_BANKUMI_NO)))} に遅れ`;
+  }
   else if (!col) judge = '未登録';
   else if (!closed && it.due_date && !dateOf(recOf(col.project_number, col.machine, LL_BANKUMI_NO)) && !dateOf(recOf(col.project_number, col.machine, LL_TEST_NO))) judge = '（日程なし）';
-  return { it, col, j, closed, judge };
+  return { it, col, j, closed, judge, judgeFull };
 }
 // フィルターで使う値（判定は「試運転に間に合わない」などの種類でまとめる）
 function llCellVal(ctx, key) {
@@ -794,9 +798,10 @@ function llRenderTable() {
       const v = c.key === 'judge' ? ctx.judge : it[c.key];
       const td = el('td', c.cls || '', c.chip ? '' : v === null || v === undefined ? '' : String(v));
       if (c.chip) td.appendChild(el('span', `ll-chip cat-${llCatKey(it.category) || 'x'}`, llCatName(it.category)));
+      if (c.cls && c.cls.includes('ll-clip') && v) td.title = String(v); // 省略した文字はマウスを乗せると全文
       if (c.machine && ctx.col && ctx.col.machine !== it.machine) td.appendChild(el('span', 'll-map-to', `→${ctx.col.machine}`));
       if (c.key === 'judge') {
-        if (ctx.j) td.classList.add(ctx.j === 'test' ? 'late' : 'soon');
+        if (ctx.j) { td.classList.add(ctx.j === 'test' ? 'late' : 'soon'); td.title = ctx.judgeFull.replace('⚠ ', ''); }
         if (!ctx.col) td.title = '電気工程表に、この工番・機械の行がありません（進捗確認表には出ません）';
       }
       tr.appendChild(td);

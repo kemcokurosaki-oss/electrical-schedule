@@ -144,3 +144,12 @@ button.ll-chip.on { opacity: 1; border-color: currentColor; }
 .ll-fval { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ll-fitem em { font-style: normal; font-size: 11px; color: #9aa1a9; }
 .ll-ffoot { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+
+/* 一覧：1件を1行に（長い文字は…で省略、マウスを乗せると全文） 2026-12-04 */
+.ll-table td { white-space: nowrap; vertical-align: middle; }
+.ll-table td .ll-chip { white-space: nowrap; display: inline-block; }
+.ll-table td.ll-clip { overflow: hidden; text-overflow: ellipsis; }
+.ll-table td.ll-w-model { max-width: 200px; font-size: 12px; color: #3f4751; }
+.ll-table td.ll-w-cmt { max-width: 170px; font-size: 12px; color: #5b636c; }
+.ll-table td.ll-w-note { max-width: 320px; min-width: 160px; font-size: 12px; color: #3f4751; }
+.ll-table td.ll-j { min-width: 0; }
