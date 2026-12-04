@@ -137,18 +137,25 @@ function renderLonglead(parent, pn, machine) {
   items.forEach(it => { (groups[llCatKey(it.category)] ||= []).push(it); });
   const keys = Object.keys(groups).sort((a, b) => llCatIdx(a) - llCatIdx(b));
   const closedCount = keys.filter(k => LL_CLOSED_CATS.includes(k)).reduce((n, k) => n + groups[k].length, 0);
-  keys.forEach(k => {
-    if (LL_CLOSED_CATS.includes(k) && !longleadShowDone) return;
+  const addGroup = (parent, k) => {
     const g = el('div', 'll-group');
     g.appendChild(el('div', `ll-gtitle cat-${k || 'x'}`, `${llCatName(groups[k][0].category)}　${groups[k].length}件`));
     groups[k].forEach(it => g.appendChild(llItemRow(it, pn, machine)));
-    sec.appendChild(g);
-  });
+    parent.appendChild(g);
+  };
+  keys.filter(k => !LL_CLOSED_CATS.includes(k)).forEach(k => addGroup(sec, k));
+  // 納品済み・キャンセルは、未納品の下に ▶／▼ の見出しで開閉（開いても閉じても見出しの位置は同じ）
   if (closedCount) {
-    const t = el('button', 'll-toggle', longleadShowDone ? '納品済み・キャンセルを隠す' : `納品済み・キャンセル（${closedCount}件）も表示`);
+    const fold = el('div', 'll-fold');
+    const t = el('button', 'll-foldhead' + (longleadShowDone ? ' open' : ''));
     t.type = 'button';
+    t.title = longleadShowDone ? '押すと閉じる' : '押すと開く';
+    t.appendChild(el('span', 'll-caret', longleadShowDone ? '▼' : '▶'));
+    t.appendChild(el('span', '', `納品済み・キャンセル　${closedCount}件`));
     t.addEventListener('click', () => { longleadShowDone = !longleadShowDone; renderDetail(); });
-    sec.appendChild(t);
+    fold.appendChild(t);
+    if (longleadShowDone) keys.filter(k => LL_CLOSED_CATS.includes(k)).forEach(k => addGroup(fold, k));
+    sec.appendChild(fold);
   }
 }
 function llCatIdx(k) { const i = LL_CAT_ORDER.indexOf(k); return i < 0 ? 99 : i; }
