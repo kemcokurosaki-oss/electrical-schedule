@@ -16,7 +16,7 @@
   <!-- 2026-12-04 の見た目（上だけのメニュー・紺の濃淡の色・縦の流れの今の状況）。denki-v2.css の後に読む -->
   <link rel="stylesheet" href="denki-v3.css?v=20261204v4">
   <!-- 長納期品リスト（2026-12-04） -->
-  <link rel="stylesheet" href="longlead.css?v=20261204v1">
+  <link rel="stylesheet" href="longlead.css?v=20261204v2">
   <!-- ガントチャート（gantt.js・taskpanel.js・tasklist.js・vendor）はファイルを残したまま、読み込みを止めています -->
 </head>
 <body class="v2" data-view="sheet">
@@ -34,6 +34,7 @@
       <nav class="v3-tabs">
         <button class="v3-tab active" id="tab-sheet" type="button" title="進捗確認表">進捗表</button>
         <button class="v3-tab" id="tab-minutes" type="button" title="議事録">議事録</button>
+        <button class="v3-tab" id="tab-longlead" type="button" title="長納期品リスト（全工番）">長納期品</button>
       </nav>
       <div class="v3-pns" id="nav-projects"></div>
       <div class="v3-right">
@@ -69,6 +70,9 @@
       <aside id="sheet-detail" hidden></aside>
     </div>
 
+    <!-- 長納期品リスト: 全工番の一覧・追加・編集（longlead.js） -->
+    <div id="view-longlead" class="view"></div>
+
     <!-- 議事録: 会議中の変更から自動で作る -->
     <div id="view-minutes" class="view">
       <aside id="minutes-side"></aside>
@@ -91,8 +95,8 @@
 <script src="sheet.js?v=20261204v4"></script>
 <script src="checks.js?v=20261204v1"></script>
 <script src="schedule.js?v=20261201v1"></script>
-<script src="longlead.js?v=20261204v1"></script>
-<script src="admin.js?v=20261204v1"></script>
-<script src="app.js?v=20261204v2"></script>
+<script src="longlead.js?v=20261204v2"></script>
+<script src="admin.js?v=20261204v2"></script>
+<script src="app.js?v=20261204v3"></script>
 </body>
 </html>

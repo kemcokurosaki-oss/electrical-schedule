@@ -1,6 +1,8 @@
 // ─── 長納期品リスト（資材部の「電気品の納期遅れ対応リスト.xlsx」） ─────────────
-// 2026-12-04 追加。Excel は資材部が Teams で編集し、ここでは管理画面から取り込んで見るだけ。
-//   表 … denki_longlead_items（Excel の1行＝1行。取り込みは denki_longlead_replace で全部置き換え）
+// 2026-12-04 追加。最初は資材部の Excel を管理画面から取り込む。今後は Excel をやめて、このアプリで直接更新する（切り替えはアプリ完成後）
+//   表 … denki_longlead_items（1行＝1品。取り込みは denki_longlead_replace で全部置き換え＝アプリで直した内容も消える）
+//   編集できる人 … 今の3人（EDITORS）＋ 管理画面で登録した人（denki_longlead_editors。資材課など）。DB は is_longlead_editor() で判定
+//   画面 … 上のタブ「長納期品」（全工番の一覧・追加・編集）と、進捗確認表の右の詳細
 //   紐づけ … Excel の工事番号・機械 → 電気工程表の列（工番＋機械）。ユニット（EE・CL など）は分けず、同じ機械にまとめる
 //   判定 … 納期を、同じ機械の「盤組開始日」「試運転開始日」と比べる。旬の表記は 初旬=10日・中旬=20日・下旬=月末
 //   表示 … 進捗確認表の「長納期品手配」（LONGLEAD_NO）のマスに件数と⚠、右の詳細に一覧
@@ -18,6 +20,8 @@ const LL_CLOSED_CATS = ['6', '9'];
 let longleadItems = [];     // denki_longlead_items の行
 let longleadReady = true;   // 表を読めるか（SQL を実行するまで false）
 let longleadShowDone = false; // 詳細で納品済み・キャンセルも出すか
+let longleadEditors = [];   // denki_longlead_editors の行（編集できる人。3人以外）
+let canEditLL = false;      // ログイン中の人が長納期品リストを編集できるか
 
 // ─── 読み込み ─────────────────────────────────────────
 async function loadLonglead() {
@@ -29,6 +33,23 @@ async function loadLonglead() {
     longleadItems = [];
     longleadReady = false;
   }
+  try {
+    const r = await sb.from('denki_longlead_editors').select('*').order('added_at');
+    if (r.error) throw r.error;
+    longleadEditors = r.data;
+  } catch (e) {
+    console.warn('長納期品の編集者の表を読めません（SQL を実行していない？）', e);
+    longleadEditors = [];
+  }
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const me = String(session?.user?.email || '').toLowerCase();
+    canEditLL = longleadReady && !!me && (EDITORS.includes(me) || longleadEditors.some(x => x.email === me));
+  } catch (_) { canEditLL = false; }
+}
+// 最後に Excel から取り込んだ行（アプリで足した行は source_file が無い）
+function llLastImport() {
+  return longleadItems.filter(it => it.source_file).reduce((a, it) => (!a || it.imported_at > a.imported_at ? it : a), null);
 }
 
 // ─── 紐づけ・判定 ─────────────────────────────────────
@@ -95,15 +116,13 @@ function renderLonglead(parent, pn, machine) {
   const sec = el('div', 'll-sec');
   const head = el('div', 'll-head');
   head.appendChild(el('b', '', '長納期品リスト'));
-  const last = longleadItems.reduce((a, it) => (!a || it.imported_at > a.imported_at ? it : a), null);
-  if (last) head.appendChild(el('span', 'll-src', `資材部のExcel・${fmtImported(last.imported_at)} 取り込み`));
+  if (canEditLL && pn !== GLOBAL_PN) head.appendChild(llAddBtn({ project_number: pn, machine, customer_name: customerOf[pn] || '' }));
   sec.appendChild(head);
   parent.appendChild(sec);
 
   if (!longleadReady) { sec.appendChild(el('div', 'dt-warn', '長納期品の表がまだありません（管理者が SQL を実行すると使えます）')); return; }
-  if (!longleadItems.length) { sec.appendChild(el('div', 'dt-muted', 'まだ取り込んでいません。管理画面の「長納期品の取り込み」から Excel を取り込んでください。')); return; }
   const items = longleadOf(pn, machine);
-  if (!items.length) { sec.appendChild(el('div', 'dt-muted', 'Excel に、この機械の長納期品はありません')); return; }
+  if (!items.length) { sec.appendChild(el('div', 'dt-muted', 'この機械の長納期品はありません')); return; }
 
   const s = longleadSummary(pn, machine);
   const sum = el('div', 'll-sum');
@@ -136,7 +155,8 @@ function llCatIdx(k) { const i = LL_CAT_ORDER.indexOf(k); return i < 0 ? 99 : i;
 
 function llItemRow(it, pn, machine) {
   const j = llJudge(it, pn, machine);
-  const row = el('div', 'll-item' + (j ? ` j-${j}` : ''));
+  const row = el('div', 'll-item' + (j ? ` j-${j}` : '') + (canEditLL ? ' editable' : ''));
+  if (canEditLL) { row.title = '押すと編集'; row.addEventListener('click', () => llOpenEditor(it)); }
   const l1 = el('div', 'll-l1');
   l1.appendChild(el('b', 'll-name', it.item_name || '（品名なし）'));
   if (it.unit) l1.appendChild(el('span', 'll-unit', it.unit));
@@ -163,9 +183,19 @@ let llPreview = null; // { file, rows }
 
 function openLongleadImport(view) {
   llPreview = null;
+  view.classList.add('ll-adminview');
+  // 編集できる人（3人以外）
+  const eb = el('div', 'am-bar');
+  eb.appendChild(el('b', '', '長納期品リストを編集できる人'));
+  eb.appendChild(el('span', 'am-hint', '黒崎・森村・常務に加えて、ここに登録した人（資材課など）が長納期品リストを追加・編集できます。ほかの項目は今までどおり見るだけです。'));
+  view.appendChild(eb);
+  const ed = el('div', 'll-imp ll-editors');
+  view.appendChild(ed);
+  renderLongleadEditors(ed);
+
   const bar = el('div', 'am-bar');
   bar.appendChild(el('b', '', '資材部の長納期品リスト（Excel）を取り込みます'));
-  bar.appendChild(el('span', 'am-hint', 'Teams から最新の「電気品の納期遅れ対応リスト.xlsx」をダウンロードして選んでください。取り込むと、今のリストは全部置き換わります。'));
+  bar.appendChild(el('span', 'am-hint', 'Teams から最新の「電気品の納期遅れ対応リスト.xlsx」をダウンロードして選んでください。取り込むと、今のリストは全部置き換わります（アプリで追加・編集した内容も消えます）。アプリでの更新に切り替えたら、取り込みは使わないでください。'));
   view.appendChild(bar);
   const body = el('div', 'll-imp');
   view.appendChild(body);
@@ -175,8 +205,8 @@ function openLongleadImport(view) {
 function renderLongleadImport(body) {
   body.innerHTML = '';
   if (!longleadReady) body.appendChild(el('div', 'dt-warn', '長納期品の表がまだありません。先に sql_20261204_longlead_items.sql を SQL Editor で実行してください。'));
-  const last = longleadItems.reduce((a, it) => (!a || it.imported_at > a.imported_at ? it : a), null);
-  body.appendChild(el('div', 'am-hint', last ? `今のリスト：${last.source_file || ''}　${longleadItems.length}件（${fmtImported(last.imported_at)} 取り込み）` : '今のリスト：まだ取り込んでいません'));
+  const last = llLastImport();
+  body.appendChild(el('div', 'am-hint', last ? `最後の取り込み：${last.source_file || ''}（${fmtImported(last.imported_at)}）　今のリスト：${longleadItems.length}件` : '今のリスト：まだ取り込んでいません'));
 
   const pick = el('label', 'am-btn ll-pick', 'Excel ファイルを選ぶ');
   const input = el('input');
@@ -238,6 +268,8 @@ function llPreviewView(body) {
 
   const foot = el('div', 'll-prev-foot');
   const go = amBtn('am-btn dark', 'この内容で取り込む（今のリストを置き換え）', async () => {
+    const edited = longleadItems.filter(it => !it.source_file || it.updated_by).length; // updated_by はアプリで直したときだけ入る
+    if (edited && !confirm(`アプリで追加・編集した長納期品が ${edited}件あります。取り込むと消えます。取り込みますか？`)) return;
     go.disabled = true; go.textContent = '取り込み中…';
     try {
       const res = await sb.rpc('denki_longlead_replace', { p_rows: rows, p_file: file });
@@ -387,4 +419,322 @@ async function unzipEntries(buf) {
     p += 46 + nameLen + extraLen + cmtLen;
   }
   return out;
+}
+
+// ─── 編集できる人（管理画面） ─────────────────────────
+function renderLongleadEditors(box) {
+  box.innerHTML = '';
+  const list = el('div', 'll-edlist');
+  if (!longleadEditors.length) list.appendChild(el('span', 'am-hint', 'まだ登録されていません'));
+  longleadEditors.forEach(e => {
+    const chip = el('span', 'll-edchip');
+    chip.appendChild(el('b', '', e.name || e.email));
+    chip.appendChild(el('span', '', e.email));
+    const x = el('button', 'll-edx', '✕');
+    x.type = 'button'; x.title = '編集できる人から外す';
+    x.addEventListener('click', async () => {
+      if (!confirm(`${e.name || e.email} を、長納期品リストを編集できる人から外しますか？`)) return;
+      const r = await sb.from('denki_longlead_editors').delete().eq('email', e.email).select('email');
+      if (r.error || !r.data.length) { alert(`外せませんでした。\n${r.error ? r.error.message : '権限がないか、ログインが切れています'}`); return; }
+      await loadLonglead(); renderLongleadEditors(box);
+    });
+    chip.appendChild(x);
+    list.appendChild(chip);
+  });
+  box.appendChild(list);
+
+  const row = el('div', 'll-edadd');
+  const sel = el('select', 'll-input');
+  const taken = new Set([...EDITORS, ...longleadEditors.map(e => e.email)]);
+  sel.appendChild(new Option('名簿から選ぶ…', ''));
+  // 製管（資材課を含む）の人を先に出す
+  const cand = people.filter(p => !taken.has(p.email))
+    .sort((a, b) => (b.dept === '製管') - (a.dept === '製管') || a.name.localeCompare(b.name, 'ja'));
+  cand.forEach(p => sel.appendChild(new Option(`${p.name}${p.dept ? '（' + p.dept + '）' : ''}`, p.email)));
+  row.appendChild(sel);
+  row.appendChild(amBtn('am-btn sm dark', '追加', async () => {
+    const p = people.find(x => x.email === sel.value);
+    if (!p) return;
+    const r = await sb.from('denki_longlead_editors').insert({ email: p.email, name: p.name, added_by: await currentEmail() }).select('email');
+    if (r.error || !r.data.length) { alert(`追加できませんでした。\n${r.error ? r.error.message : '権限がないか、ログインが切れています'}`); return; }
+    await loadLonglead(); renderLongleadEditors(box);
+  }));
+  box.appendChild(row);
+}
+
+// ─── 追加・編集のフォーム ─────────────────────────────
+const LL_CATEGORIES = ['0 検討中', '1 納期OK', '2 納期OK要短縮', '3 納期NG代替品', '6 キャンセル', '9 納品済み'];
+const LL_FIELDS = [
+  // [キー, 見出し, 入力の種類]
+  ['category', '分類', 'cat'], ['project_number', '工事番号', 'pn'], ['customer_name', '客先名', 'text'],
+  ['machine', '機械', 'machine'], ['unit', 'ユニット', 'text'], ['serial_no', '通番', 'text'],
+  ['item_name', '品名', 'text'], ['model', '寸法・型式', 'text'], ['quantity', '数量', 'text'],
+  ['supplier', '発注先', 'supplier'], ['due_text', '納期', 'due'], ['status_note', '状況・対応', 'area'], ['comment', 'コメント', 'area'],
+];
+
+function llAddBtn(preset) {
+  const b = el('button', 'll-add', '＋ 追加');
+  b.type = 'button';
+  b.title = '長納期品を追加';
+  b.addEventListener('click', e => { e.stopPropagation(); llOpenEditor(null, preset); });
+  return b;
+}
+function llModal() {
+  let m = document.getElementById('ll-modal');
+  if (!m) {
+    m = el('div', 'll-modal'); m.id = 'll-modal'; m.hidden = true;
+    m.addEventListener('mousedown', e => { if (e.target === m && confirm('入力を破棄して閉じますか？')) m.hidden = true; });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+function llDatalist(id, values) {
+  const dl = el('datalist'); dl.id = id;
+  [...new Set(values.filter(Boolean))].sort().forEach(v => dl.appendChild(new Option(v)));
+  return dl;
+}
+
+function llOpenEditor(item, preset) {
+  if (!canEditLL) return;
+  const m = llModal();
+  m.innerHTML = '';
+  m.hidden = false;
+  const box = el('div', 'll-modal-box');
+  m.appendChild(box);
+  const v = { category: '1 納期OK', ...(preset || {}), ...(item || {}) };
+  const head = el('div', 'll-mhead');
+  head.appendChild(el('b', '', item ? `長納期品を編集${item.row_no ? '（No.' + item.row_no + '）' : ''}` : '長納期品を追加'));
+  if (item && item.updated_by) head.appendChild(el('span', 'll-src', `最後に直した人：${item.updated_by}　${fmtImported(item.updated_at)}`));
+  box.appendChild(head);
+
+  const form = el('div', 'll-form');
+  const inputs = {};
+  const pnInput = () => inputs.project_number.value.trim();
+  const dlm = el('datalist'); dlm.id = 'll-dl-machine';
+  const refreshMachines = () => {
+    const pn = pnInput();
+    dlm.innerHTML = '';
+    [...new Set([...allColumns.filter(c => c.project_number === pn).map(c => c.machine), ...longleadItems.filter(x => x.project_number === pn).map(x => x.machine)].filter(Boolean))]
+      .sort().forEach(x => dlm.appendChild(new Option(x)));
+  };
+  LL_FIELDS.forEach(([key, label, type]) => {
+    const f = el('label', 'll-field' + (type === 'area' ? ' wide' : ''));
+    f.appendChild(el('span', '', label + (key === 'item_name' || key === 'project_number' ? ' *' : '')));
+    let inp;
+    if (type === 'cat') {
+      inp = el('select', 'll-input');
+      [...new Set([...LL_CATEGORIES, ...longleadItems.map(x => x.category).filter(Boolean)])]
+        .sort((a, b) => llCatIdx(llCatKey(a)) - llCatIdx(llCatKey(b)) || a.localeCompare(b))
+        .forEach(c => inp.appendChild(new Option(c, c)));
+    } else if (type === 'area') {
+      inp = el('textarea', 'll-input'); inp.rows = 2;
+    } else {
+      inp = el('input', 'll-input'); inp.type = 'text';
+    }
+    inp.value = v[key] ?? '';
+    inputs[key] = inp;
+    if (type === 'pn') {
+      inp.setAttribute('list', 'll-dl-pn');
+      f.appendChild(llDatalist('ll-dl-pn', [...allColumns.map(c => c.project_number), ...longleadItems.map(x => x.project_number)]));
+      inp.addEventListener('change', () => {
+        if (!inputs.customer_name.value && customerOf[pnInput()]) inputs.customer_name.value = customerOf[pnInput()];
+        refreshMachines();
+      });
+    }
+    if (type === 'machine') inp.setAttribute('list', 'll-dl-machine');
+    if (type === 'supplier') {
+      inp.setAttribute('list', 'll-dl-sup');
+      f.appendChild(llDatalist('ll-dl-sup', longleadItems.map(x => x.supplier)));
+    }
+    if (type === 'due') {
+      inp.placeholder = '例 2027/1/20、2027/1/下旬';
+      const pick = el('input', 'll-input ll-datepick'); pick.type = 'date'; pick.title = 'カレンダーから選ぶ';
+      const hint = el('span', 'll-duehint');
+      const showDue = () => {
+        const p = parseLongleadDue(inp.value);
+        hint.textContent = !inp.value.trim() ? '' : p.date ? `判定には ${p.date.replace(/-/g, '/')} を使います` : '日付として読めないので判定しません';
+      };
+      const d0 = parseLongleadDue(inp.value).date;
+      if (d0 && /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(inp.value.trim())) pick.value = d0;
+      pick.addEventListener('change', () => {
+        if (!pick.value) return;
+        const [y, mo, d] = pick.value.split('-').map(Number);
+        inp.value = `${y}/${mo}/${d}`; showDue();
+      });
+      inp.addEventListener('input', showDue); showDue();
+      const wrap = el('div', 'll-duerow'); wrap.appendChild(inp); wrap.appendChild(pick);
+      f.appendChild(wrap); f.appendChild(hint);
+    } else f.appendChild(inp);
+    form.appendChild(f);
+  });
+  form.appendChild(dlm);
+  refreshMachines();
+  box.appendChild(form);
+
+  const foot = el('div', 'll-mfoot');
+  if (item) foot.appendChild(amBtn('am-btn sm ll-del', '削除', async () => {
+    if (!confirm(`「${item.item_name || ''}」を削除しますか？`)) return;
+    await llWrite(async () => {
+      const r = await sb.from('denki_longlead_items').delete().eq('id', item.id).select('id');
+      if (r.error) throw r.error;
+      if (!r.data.length) throw new Error('権限がないか、ログインが切れています');
+    }, m);
+  }));
+  foot.appendChild(el('span', 'll-grow'));
+  foot.appendChild(amBtn('am-btn', 'やめる', () => { m.hidden = true; }));
+  const save = amBtn('am-btn dark', '保存', async () => {
+    const row = {};
+    LL_FIELDS.forEach(([key]) => { const x = inputs[key].value.trim(); row[key] = x === '' ? null : x; });
+    if (!row.project_number || !row.item_name) { alert('工事番号と品名は必ず入れてください'); return; }
+    row.due_date = parseLongleadDue(row.due_text).date;
+    row.updated_at = new Date().toISOString();
+    row.updated_by = await currentEmail();
+    save.disabled = true;
+    await llWrite(async () => {
+      if (item) {
+        const cur = await sb.from('denki_longlead_items').select('updated_at').eq('id', item.id).maybeSingle();
+        if (cur.error) throw cur.error;
+        if (!cur.data) throw new Error('ほかの人がこの品を削除していました');
+        if (!sameTime(cur.data.updated_at, item.updated_at)) { const e = new Error('conflict'); e.conflict = true; throw e; }
+        const r = await sb.from('denki_longlead_items').update(row).eq('id', item.id).select('id');
+        if (r.error) throw r.error;
+        if (!r.data.length) throw new Error('権限がないか、ログインが切れています');
+      } else {
+        row.row_no = longleadItems.reduce((n, x) => Math.max(n, x.row_no || 0), 0) + 1;
+        const r = await sb.from('denki_longlead_items').insert(row).select('id');
+        if (r.error) throw r.error;
+        if (!r.data.length) throw new Error('権限がないか、ログインが切れています');
+      }
+    }, m);
+    save.disabled = false;
+  });
+  foot.appendChild(save);
+  box.appendChild(foot);
+  setTimeout(() => (item ? inputs.status_note : inputs.item_name).focus(), 0);
+}
+
+async function llWrite(fn, modal) {
+  setSaveStatus('saving');
+  try {
+    await fn();
+    setSaveStatus('saved');
+    modal.hidden = true;
+  } catch (e) {
+    setSaveStatus('error');
+    if (e.conflict) {
+      alert('ほかの人が先にこの品を更新していました。最新の内容を読み込みます。\n内容を確かめてから、もう一度入力してください。');
+      modal.hidden = true;
+    } else alert(`保存できませんでした。\n${e.message || e}\n\nログインが切れている場合は、ページを再読み込みしてください。`);
+  }
+  await loadLonglead();
+  renderAll();
+}
+
+// ─── 一覧画面（上のタブ「長納期品」） ─────────────────
+const llFilter = { pn: '', cats: new Set(['3', '2', '1', '0', '']), q: '', showClosed: false };
+try { llFilter.pn = localStorage.getItem('denki_ll_pn') || ''; } catch (_) { /* 覚えていなければ全部 */ }
+
+function renderLongleadList() {
+  const box = document.getElementById('view-longlead');
+  if (!box) return;
+  const ae = document.activeElement;
+  if (ae && ae.classList && ae.classList.contains('ll-search') && box.contains(ae)) { llRenderTable(); return; } // 検索の入力中は表だけ描き直す
+  box.innerHTML = '';
+  if (!longleadReady) { box.appendChild(el('div', 'no-data', '長納期品の表がまだありません（管理者が SQL を実行すると使えます）')); return; }
+
+  const bar = el('div', 'll-bar');
+  const pnSel = el('select', 'll-input');
+  pnSel.appendChild(new Option('すべての工番', ''));
+  const pns = [...new Set(longleadItems.map(x => x.project_number).filter(Boolean))].sort();
+  if (llFilter.pn && !pns.includes(llFilter.pn)) llFilter.pn = '';
+  pns.forEach(pn => pnSel.appendChild(new Option(`${pn} ${customerOf[pn] || (longleadItems.find(x => x.project_number === pn) || {}).customer_name || ''}`, pn)));
+  pnSel.value = llFilter.pn;
+  pnSel.addEventListener('change', () => {
+    llFilter.pn = pnSel.value;
+    try { localStorage.setItem('denki_ll_pn', llFilter.pn); } catch (_) { /* 覚えなくても表示はする */ }
+    renderLongleadList();
+  });
+  bar.appendChild(pnSel);
+
+  const chips = el('div', 'll-chips');
+  ['3', '2', '1', '0'].forEach(k => {
+    const name = llCatName(LL_CATEGORIES.find(c => llCatKey(c) === k));
+    const c = el('button', `ll-chip cat-${k}` + (llFilter.cats.has(k) ? ' on' : ''), name);
+    c.type = 'button';
+    c.title = '押すと表示する・しないを切り替え';
+    c.addEventListener('click', () => { llFilter.cats.has(k) ? llFilter.cats.delete(k) : llFilter.cats.add(k); c.classList.toggle('on'); llRenderTable(); });
+    chips.appendChild(c);
+  });
+  bar.appendChild(chips);
+
+  const done = el('label', 'll-check');
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = llFilter.showClosed;
+  cb.addEventListener('change', () => { llFilter.showClosed = cb.checked; llRenderTable(); });
+  done.appendChild(cb); done.appendChild(document.createTextNode('納品済み・キャンセルも表示'));
+  bar.appendChild(done);
+
+  const q = el('input', 'll-input ll-search'); q.type = 'search'; q.placeholder = '品名・型式・発注先で検索'; q.value = llFilter.q;
+  q.addEventListener('input', () => { llFilter.q = q.value; llRenderTable(); });
+  bar.appendChild(q);
+  const cnt = el('span', 'll-count'); cnt.id = 'll-count';
+  bar.appendChild(cnt);
+  if (canEditLL) bar.appendChild(llAddBtn(llFilter.pn ? { project_number: llFilter.pn, customer_name: customerOf[llFilter.pn] || '' } : null));
+  box.appendChild(bar);
+
+  const last = llLastImport();
+  box.appendChild(el('div', 'll-info', (canEditLL ? '行を押すと編集できます。' : '見るだけの権限です。')
+    + '判定は、電気工程表の同じ機械の盤組開始日・試運転開始日と納期を比べています。'
+    + (last ? `　最後の Excel 取り込み：${fmtImported(last.imported_at)}` : '')));
+  const wrap = el('div', 'll-tablewrap'); wrap.id = 'll-tablewrap';
+  box.appendChild(wrap);
+  llRenderTable();
+}
+
+function llRenderTable() {
+  const wrap = document.getElementById('ll-tablewrap');
+  if (!wrap) return;
+  const q = llNorm(llFilter.q);
+  const rows = longleadItems.filter(it => {
+    const k = llCatKey(it.category);
+    if (llFilter.pn && it.project_number !== llFilter.pn) return false;
+    if (LL_CLOSED_CATS.includes(k)) { if (!llFilter.showClosed) return false; }
+    else if (!llFilter.cats.has(k)) return false;
+    if (q && ![it.item_name, it.model, it.supplier, it.status_note, it.comment, it.machine].some(x => llNorm(x).includes(q))) return false;
+    return true;
+  }).sort((a, b) => String(a.project_number).localeCompare(String(b.project_number)) || String(a.machine).localeCompare(String(b.machine)) || (a.row_no || 0) - (b.row_no || 0));
+  const cnt = document.getElementById('ll-count');
+  if (cnt) cnt.textContent = `${rows.length}件`;
+
+  const t = el('table', 'll-table');
+  t.innerHTML = '<thead><tr><th>No.</th><th>分類</th><th>工番</th><th>機械</th><th>ユニット</th><th>品名</th><th>寸法・型式</th><th>数量</th><th>発注先</th><th>納期</th><th>判定</th><th>状況・対応</th></tr></thead>';
+  const tb = el('tbody');
+  rows.forEach(it => {
+    const col = llColsOf(it)[0];
+    const closed = LL_CLOSED_CATS.includes(llCatKey(it.category));
+    const j = col ? llJudge(it, col.project_number, col.machine) : '';
+    const tr = el('tr', [j ? `j-${j}` : '', canEditLL ? 'editable' : '', closed ? 'closed' : ''].filter(Boolean).join(' '));
+    const td = (text, cls) => { const c = el('td', cls || '', text === null || text === undefined ? '' : String(text)); tr.appendChild(c); return c; };
+    td(it.row_no, 'num');
+    td('').appendChild(el('span', `ll-chip cat-${llCatKey(it.category) || 'x'}`, llCatName(it.category)));
+    td(it.project_number);
+    const mc = td(it.machine);
+    if (col && col.machine !== it.machine) mc.appendChild(el('span', 'll-map-to', `→${col.machine}`));
+    if (!col) { mc.appendChild(el('span', 'll-nolink', '未登録')); mc.title = '電気工程表に、この工番・機械の行がありません（進捗確認表には出ません）'; }
+    td(it.unit);
+    td(it.item_name, 'll-strong');
+    td(it.model, 'll-model');
+    td(it.quantity, 'num');
+    td(it.supplier);
+    td(it.due_text, 'nowrap');
+    const jc = td(j ? '⚠ ' + llJudgeText(j, col.project_number, col.machine) : '', j ? `ll-j ${j === 'test' ? 'late' : 'soon'}` : 'll-j');
+    if (!j && col && !closed && it.due_date
+      && !dateOf(recOf(col.project_number, col.machine, LL_BANKUMI_NO)) && !dateOf(recOf(col.project_number, col.machine, LL_TEST_NO))) jc.textContent = '（日程なし）';
+    td(it.status_note, 'll-notecell');
+    if (canEditLL) tr.addEventListener('click', () => llOpenEditor(it));
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb);
+  wrap.innerHTML = '';
+  if (!rows.length) wrap.appendChild(el('div', 'dt-muted', '条件に合う長納期品はありません'));
+  else wrap.appendChild(t);
 }

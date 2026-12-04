@@ -50,3 +50,70 @@
 .ll-map tr.ng td { background: #fdf3f2; color: #962d2a; font-weight: 700; }
 .ll-prev-foot { display: flex; gap: 10px; }
 .ll-ok { font-size: 14px; font-weight: 700; color: #1d6450; }
+
+/* ─── 2026-12-04 アプリで編集（一覧・フォーム・編集できる人） ─── */
+body[data-view="longlead"] .v2-legend, body[data-view="longlead"] .v3-scope { display: none; }
+body.v2 #view-longlead.active { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; box-sizing: border-box; min-width: 0; }
+.ll-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.ll-input { height: 34px; padding: 0 8px; border: 1px solid #c9ced4; border-radius: 6px; font-size: 14px; font-family: inherit; box-sizing: border-box; background: #fff; }
+textarea.ll-input { height: auto; padding: 6px 8px; resize: vertical; }
+.ll-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+button.ll-chip { border: 1px solid transparent; cursor: pointer; font-family: inherit; opacity: .45; }
+button.ll-chip.on { opacity: 1; border-color: currentColor; }
+.ll-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #3f4751; cursor: pointer; }
+.ll-search { width: 220px; }
+.ll-count { font-size: 13px; font-weight: 700; color: #3f4751; }
+.ll-add { height: 32px; padding: 0 12px; border: 1px solid #4a5a72; border-radius: 6px; background: #4a5a72; color: #fff; font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.ll-bar .ll-add { margin-left: auto; height: 34px; }
+.ll-head .ll-add { margin-left: auto; height: 28px; font-size: 12px; }
+.ll-info { font-size: 12px; color: #7c858f; }
+.ll-tablewrap { flex: 1; min-height: 0; overflow: auto; border: 1px solid #d5d9de; border-radius: 8px; background: #fff; }
+.ll-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.ll-table th { position: sticky; top: 0; z-index: 1; background: #eef0f2; color: #5b636c; font-size: 12px; text-align: left; padding: 7px 8px; border-bottom: 1px solid #d5d9de; white-space: nowrap; }
+.ll-table td { padding: 6px 8px; border-bottom: 1px solid #eef0f2; vertical-align: top; }
+.ll-table td.num { text-align: right; white-space: nowrap; }
+.ll-table td.nowrap { white-space: nowrap; }
+.ll-table td.ll-strong { font-weight: 700; white-space: nowrap; }
+.ll-table td.ll-model { color: #3f4751; font-size: 12px; word-break: break-all; min-width: 140px; }
+.ll-table td.ll-notecell { min-width: 220px; white-space: pre-wrap; font-size: 12px; color: #3f4751; }
+.ll-table td.ll-j { min-width: 120px; font-size: 12px; }
+.ll-table tr.editable { cursor: pointer; }
+.ll-table tr.editable:hover td { background: #f3f6fa; }
+.ll-table tr.j-test td { background: #fdf3f2; }
+.ll-table tr.j-bankumi td { background: #fefaf0; }
+.ll-table tr.closed td { color: #9aa1a9; }
+.ll-map-to { margin-left: 4px; font-size: 11px; color: #5b636c; }
+.ll-nolink { margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #eef0f2; color: #7c858f; font-size: 10px; font-weight: 700; }
+.ll-item.editable { cursor: pointer; }
+.ll-item.editable:hover { border-color: #aeb5be; }
+
+/* 追加・編集のフォーム */
+.ll-modal { position: fixed; inset: 0; z-index: 100; background: rgba(31,37,44,.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ll-modal[hidden] { display: none; }
+.ll-modal-box { width: min(760px, 100%); max-height: 100%; overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 12px 40px rgba(31,37,44,.25); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
+.ll-mhead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ll-mhead b { font-size: 17px; }
+.ll-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+.ll-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ll-field > span { font-size: 12px; font-weight: 700; color: #5b636c; }
+.ll-field.wide { grid-column: 1 / -1; }
+.ll-field .ll-input { width: 100%; }
+.ll-duerow { display: flex; gap: 6px; }
+.ll-duerow .ll-input:first-child { flex: 1; min-width: 0; }
+.ll-datepick { width: 38px !important; padding: 0 4px; flex-shrink: 0; }
+.ll-duehint { font-size: 11px; color: #7c858f; }
+.ll-mfoot { display: flex; align-items: center; gap: 10px; }
+.ll-grow { flex: 1; }
+.ll-del { color: #962d2a; border-color: #e3a19c; }
+@media (max-width: 640px) { .ll-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* 管理画面：編集できる人 */
+.ll-adminview { overflow-y: auto; }
+.ll-adminview .ll-imp { flex: none; overflow: visible; }
+.ll-edlist { display: flex; flex-wrap: wrap; gap: 8px; }
+.ll-edchip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border: 1px solid #c9ced4; border-radius: 16px; background: #fff; font-size: 13px; }
+.ll-edchip span { font-size: 12px; color: #7c858f; }
+.ll-edx { width: 24px; height: 24px; border: none; border-radius: 50%; background: transparent; color: #7c858f; cursor: pointer; font-size: 12px; }
+.ll-edx:hover { background: #f5d5d3; color: #962d2a; }
+.ll-edadd { display: flex; gap: 8px; align-items: center; }
+.ll-edadd .ll-input { min-width: 260px; }

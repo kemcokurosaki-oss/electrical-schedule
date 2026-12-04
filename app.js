@@ -1,7 +1,7 @@
 // ─── 画面切替（左メニュー） ──────────────────────────────
 // v2: 進捗確認表と議事録の2画面。ガントチャートは読み込まない（ファイルは残している）
 let currentView = 'sheet';
-const VIEW_TITLES = { sheet: '進捗確認表', minutes: '議事録' };
+const VIEW_TITLES = { sheet: '進捗確認表', minutes: '議事録', longlead: '長納期品リスト' };
 
 // v2 で追加した状態
 let allColumns = [];          // 完了工番も含めた全部の列（完了工番の画面・議事録の並び順に使う）
@@ -21,11 +21,13 @@ function showView(name) {
   document.getElementById('view-title').textContent = VIEW_TITLES[name];
   if (name === 'sheet') renderSheet();
   if (name === 'minutes') showMinutes();
+  if (name === 'longlead') renderLongleadList();
   renderNavProjects();
 }
 
 document.getElementById('tab-sheet').addEventListener('click', () => showView('sheet'));
 document.getElementById('tab-minutes').addEventListener('click', () => showView('minutes'));
+document.getElementById('tab-longlead').addEventListener('click', () => showView('longlead'));
 // アプリのアイコンはページを開き直す
 document.getElementById('nav-logo').addEventListener('click', () => location.reload());
 
@@ -177,6 +179,7 @@ function renderAll() {
   renderMeetingBar();
   if (currentView === 'sheet') renderSheet();
   if (currentView === 'minutes') showMinutes(minutesDate);
+  if (currentView === 'longlead') renderLongleadList();
 }
 
 // DB から読み直して全画面を描き直す
@@ -199,6 +202,8 @@ setInterval(async () => {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   if (!document.getElementById('admin-modal').hidden) return;
+  const llm = document.getElementById('ll-modal');
+  if (llm && !llm.hidden) return; // 長納期品の編集中
   try { await loadData(); renderAll(); if (await syncSchedules()) renderAll(); } catch (e) { console.warn('自動の読み直しに失敗', e); }
 }, 60000);
 
